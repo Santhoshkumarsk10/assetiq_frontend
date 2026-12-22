@@ -1,8 +1,10 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import AppLayout from '@/components/AppLayout';
-import AnimatedPageTitle from '@/components/AnimatedPageTitle';
 import Modal from '@/components/Modal';
+import PaginationBar from '@/components/PaginationBar';
+import SmoothTabs from '@/components/SmoothTabs';
+import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import { OnboardingListSkeleton, CardGridSkeleton } from '@/components/ListSkeleton';
 import StatusBadge from '@/components/StatusBadge';
 import SearchableSelect from '@/components/SearchableSelect';
 import { useAuth } from '@/context/AuthContext';
@@ -66,6 +68,20 @@ export default function OnboardingPage() {
   const [locations, setLocations] = useState([]);
   const [roles, setRoles] = useState([]);
   const [emailRequests, setEmailRequests] = useState([]);
+  const [onboardingStats, setOnboardingStats] = useState(null);
+  const [viewMode, setViewMode] = useState('table');
+  const [splitSelectedId, setSplitSelectedId] = useState(null);
+
+  const handleViewModeChange = (nextMode) => {
+    setViewMode(nextMode);
+    if (nextMode === 'cards' && ![4, 8, 12, 16].includes(limit)) {
+      setLimit(8);
+      setPage(1);
+    } else if (nextMode !== 'cards' && ![5, 10, 15, 20].includes(limit)) {
+      setLimit(10);
+      setPage(1);
+    }
+  };
 
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
@@ -109,6 +125,7 @@ export default function OnboardingPage() {
         if (isITAdmin) {
           const emailData = await emailRequestApi.list({ page, limit, search });
           setEmailRequests(emailData.requests || []);
+          if (emailData.stats) setOnboardingStats(emailData.stats);
           if (emailData.pagination) {
             setTotal(emailData.pagination.total);
             setTotalPages(emailData.pagination.totalPages);
@@ -122,6 +139,7 @@ export default function OnboardingPage() {
           if (data.roles && data.roles.length > 0) {
             setRoles(data.roles);
           }
+          if (data.stats) setOnboardingStats(data.stats);
           if (data.pagination) {
             setTotal(data.pagination.total);
             setTotalPages(data.pagination.totalPages);
@@ -720,96 +738,148 @@ export default function OnboardingPage() {
   const selectedLocation = locations.find(l => String(l.id) === String(step1Form.location_id));
   const countryCode = selectedLocation?.country_code || '';
 
+  const exportOnboardingCsv = () => {
+    const list = activeTab === 'emails' ? emailRequests : requests;
+    const rows =
+      activeTab === 'emails'
+        ? [
+            ['Employee', 'Employee ID', 'Location', 'Suggested Email', 'Status'],
+            ...list.map((r) => [
+              r.onboarding?.name || '',
+              r.onboarding?.employee_id || '',
+              r.onboarding?.location?.name || '',
+              r.suggested_email || '',
+              r.status || '',
+            ]),
+          ]
+        : [
+            ['Name', 'Employee ID', 'Department', 'Designation', 'Location', 'Status', 'Step'],
+            ...list.map((r) => [
+              r.name || '',
+              r.employee_id || '',
+              r.department || '',
+              r.designation || '',
+              r.location?.name || '',
+              r.status || '',
+              `Step ${r.current_step || 1}/6`,
+            ]),
+          ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `assetcare_onboarding_${activeTab}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`Exported assetcare_onboarding_${activeTab}.csv`, 'success');
+  };
+
   return (
-    <AppLayout>
-      <div className="flex justify-between items-center gap-2 sm:gap-4 mb-4 sm:mb-6 pt-3 sm:pt-5">
-        <div className="min-w-0 flex-1">
-          <AnimatedPageTitle title="User Onboarding" className="!text-lg sm:!text-2xl md:!text-3xl whitespace-nowrap" />
-        </div>
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          <button
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 sm:px-5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium cursor-pointer border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors shrink-0 whitespace-nowrap shadow-2xs"
-            onClick={loadData}
-            disabled={loading}
-            title="Refresh"
-            aria-label="Refresh"
-          >
-            <RefreshCw size={16} className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${loading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-          {canAddOnboarding && (
-            <button 
-              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shrink-0 whitespace-nowrap shadow-xs" 
+    <>
+      {/* 4-Card KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+        {[
+          { label: 'Active Pipeline', value: onboardingStats?.activePipeline ?? (activeTab === 'active' ? (total || requests.length) : requests.filter((r) => r.status !== 'completed').length), sub: 'In progress', tabId: 'active', show: isHRorAdmin },
+          { label: 'Completed', value: onboardingStats?.completed ?? (activeTab === 'completed' ? (total || requests.length) : requests.filter((r) => r.status === 'completed').length), sub: 'Step 6 / 6', tabId: 'completed', show: isHRorAdmin },
+          { label: 'Email Queue', value: onboardingStats?.emailQueue ?? (activeTab === 'emails' ? (total || emailRequests.length) : emailRequests.length), sub: 'Corporate requests', tabId: 'emails', show: isITAdmin },
+          { label: 'Total Records', value: onboardingStats?.totalOnboarding ?? (total || (activeTab === 'emails' ? emailRequests.length : requests.length)), sub: 'All onboarding', tabId: activeTab, show: true },
+        ].filter((k) => k.show).map((kpi) => {
+          const isActive = activeTab === kpi.tabId && kpi.label !== 'Total Records';
+          return (
+            <button
+              key={kpi.label}
+              type="button"
               onClick={() => {
-                const defaultLocId = isLocationAdmin ? user?.location_id : '';
-                const userRole = roles.find(r => r.name === 'User');
-                const adminUser = managers.find(
-                  (m) => m.role?.name === "Admin" || m.role?.name === "Super Admin"
-                );
-                const defaults = applyRoleLocationDefaults(userRole?.id, defaultLocId, {});
-
-                setStep1Form({
-                  employee_id: '', name: '', personal_email: '', phone: '',
-                  department: '', designation: '', 
-                  location_id: defaultLocId || '',
-                  state: '', city: '', address: '', 
-                  role_id: userRole ? userRole.id : '',
-                  reporting_manager_id: isLocationAdmin && user?.id ? user.id : (defaults.reporting_manager_id || ''),
-                  general_manager_id: defaults.general_manager_id || (adminUser ? adminUser.id : '')
-                });
-                setShowAddModal(true);
+                setActiveTab(kpi.tabId);
+                setPage(1);
               }}
-              title="Start Onboarding"
+              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
+                isActive
+                  ? 'border-emerald-400 ring-1 ring-emerald-100'
+                  : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
+              }`}
             >
-              <UserPlus size={18} className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] shrink-0" />
-              <span className="hidden sm:inline">Start Onboarding</span>
-              <span className="sm:hidden">Onboard</span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">{kpi.label}</p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
+                    {Number(kpi.value || 0).toLocaleString()}
+                  </p>
+                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">{kpi.sub}</span>
+                </div>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-600 transition group-hover:bg-[#0B1730] group-hover:text-white shrink-0">
+                <UserPlus size={18} strokeWidth={2.2} />
+              </div>
             </button>
-          )}
-        </div>
+          );
+        })}
       </div>
+      {/* Main Unified Card */}
+      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs flex-1 flex flex-col">
+        {/* Tabs + Action */}
+        <SmoothTabs
+          activeTab={activeTab}
+          onChange={(id) => {
+            setActiveTab(id);
+            setPage(1);
+          }}
+          className="w-full mb-3"
+        tabs={[
+          ...(isHRorAdmin
+            ? [
+                { id: 'active', label: 'Active Pipeline' },
+                { id: 'completed', label: 'Completed' },
+              ]
+            : []),
+          ...(isITAdmin ? [{ id: 'emails', label: 'Email Queue' }] : []),
+        ]}
+        rightContent={
+          <div className="flex items-center gap-2">
+            <ViewModeSwitcher viewMode={viewMode} onChange={handleViewModeChange} />
+            <button
+              type="button"
+              onClick={exportOnboardingCsv}
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
+            >
+              Export CSV
+            </button>
+            {canAddOnboarding && (
+              <button 
+                className="group inline-flex items-center justify-center h-9 sm:h-10 px-2.5 sm:px-3 hover:px-4 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-all duration-300 ease-out shrink-0 whitespace-nowrap overflow-hidden shadow-xs" 
+                onClick={() => {
+                  const defaultLocId = isLocationAdmin ? user?.location_id : '';
+                  const userRole = roles.find(r => r.name === 'User');
+                  const adminUser = managers.find(
+                    (m) => m.role?.name === "Admin" || m.role?.name === "Super Admin"
+                  );
+                  const defaults = applyRoleLocationDefaults(userRole?.id, defaultLocId, {});
 
-      {/* Tabs */}
-      <div className="flex w-full border-b border-slate-200 mb-4 sm:mb-5">
-        {isHRorAdmin && (
-          <>
-            <button 
-              className={`flex-1 sm:flex-initial px-2 sm:px-5 py-2.5 sm:py-3 border-b-2 text-xs sm:text-sm font-medium cursor-pointer transition-colors text-center truncate ${
-                activeTab === 'active' 
-                  ? 'border-emerald-600 text-emerald-600 font-semibold' 
-                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
-              }`}
-              onClick={() => { setActiveTab('active'); setPage(1); }}
-            >
-              <span className="hidden sm:inline">Active Pipeline</span>
-              <span className="sm:hidden">Active</span>
-            </button>
-            <button 
-              className={`flex-1 sm:flex-initial px-2 sm:px-5 py-2.5 sm:py-3 border-b-2 text-xs sm:text-sm font-medium cursor-pointer transition-colors text-center truncate ${
-                activeTab === 'completed' 
-                  ? 'border-emerald-600 text-emerald-600 font-semibold' 
-                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
-              }`}
-              onClick={() => { setActiveTab('completed'); setPage(1); }}
-            >
-              <span>Completed</span>
-            </button>
-          </>
-        )}
-        {isITAdmin && (
-          <button 
-            className={`flex-1 sm:flex-initial px-2 sm:px-5 py-2.5 sm:py-3 border-b-2 text-xs sm:text-sm font-medium cursor-pointer transition-colors text-center truncate ${
-              activeTab === 'emails' 
-                ? 'border-emerald-600 text-emerald-600 font-semibold' 
-                : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
-            }`}
-            onClick={() => { setActiveTab('emails'); setPage(1); }}
-          >
-            <span className="hidden sm:inline">IT Admin: Email Queue</span>
-            <span className="sm:hidden">Email Queue</span>
-          </button>
-        )}
-      </div>
+                  setStep1Form({
+                    employee_id: '', name: '', personal_email: '', phone: '',
+                    department: '', designation: '', 
+                    location_id: defaultLocId || '',
+                    state: '', city: '', address: '', 
+                    role_id: userRole ? userRole.id : '',
+                    reporting_manager_id: isLocationAdmin && user?.id ? user.id : (defaults.reporting_manager_id || ''),
+                    general_manager_id: defaults.general_manager_id || (adminUser ? adminUser.id : '')
+                  });
+                  setShowAddModal(true);
+                }}
+                aria-label="Start Onboarding"
+              >
+                <UserPlus size={18} className="shrink-0 transition-transform duration-300 group-hover:scale-110" />
+                <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[160px] group-hover:opacity-100 group-hover:ml-1.5">
+                  Start Onboarding
+                </span>
+              </button>
+            )}
+          </div>
+        }
+      />
 
       {/* Search and limit controls - Desktop */}
       <div className="hidden md:flex gap-4 items-center mb-5">
@@ -864,17 +934,6 @@ export default function OnboardingPage() {
             </div>
           )}
         </div>
-        <SearchableSelect
-          options={[
-            { value: 5, label: "5 per page" },
-            { value: 10, label: "10 per page" },
-            { value: 20, label: "20 per page" },
-            { value: 50, label: "50 per page" }
-          ]}
-          value={limit}
-          onChange={val => { setLimit(val); setPage(1); }}
-          className="w-[150px]"
-        />
       </div>
 
       {/* Search and limit controls - Mobile */}
@@ -1000,17 +1059,18 @@ export default function OnboardingPage() {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center p-15 text-slate-400 gap-2.5 text-sm">
-          <div className="w-6 h-6 border-3 border-slate-200 border-t-emerald-500 rounded-full animate-spin" /> Loading onboarding records...
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-xs">
+          {viewMode === 'cards' ? <CardGridSkeleton cards={limit || 8} /> : <OnboardingListSkeleton rows={7} />}
         </div>
       ) : activeTab === 'emails' ? (
         // Email queue tab
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-xs">
+        <div key="emails" className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-xs animate-tab-in">
           <div className="text-xs sm:text-sm text-slate-500 mb-4">
             Showing <strong className="font-semibold text-slate-700">{emailRequests.length}</strong> corporate email requests
           </div>
           <div className="overflow-x-auto">
           {/* Desktop Table View */}
+          {viewMode === 'table' && (
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
@@ -1093,6 +1153,162 @@ export default function OnboardingPage() {
               </tbody>
             </table>
           </div>
+          )}
+
+          {/* Desktop Cards View (Email Queue) */}
+          {viewMode === 'cards' && (
+            emailRequests.length === 0 ? (
+              <div className="hidden md:block text-center py-12 text-slate-400 text-sm">
+                No email provisioning requests found.
+              </div>
+            ) : (
+              <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 py-1">
+                {emailRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200/70 flex items-center justify-center shrink-0">
+                        <Mail size={16} />
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        req.status === 'approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                        req.status === 'rejected' ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                        'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}>
+                        {t(req.status) || req.status}
+                      </span>
+                    </div>
+                    <h4 className="mt-3 text-sm font-bold text-slate-900 truncate">
+                      {req.onboardingRequest?.name || 'Employee'}
+                    </h4>
+                    <p className="mt-0.5 text-[11px] text-slate-500 truncate">
+                      {req.onboardingRequest?.designation || '—'} • {req.onboardingRequest?.location?.name || '—'}
+                    </p>
+                    <div className="mt-2.5 rounded-lg bg-slate-50 border border-slate-200/70 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 truncate">
+                      {req.suggested_email}
+                    </div>
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">
+                        {req.onboardingRequest ? `Step ${req.onboardingRequest.step}/6` : '—'}
+                      </span>
+                      {req.status === 'pending' && canProcessEmails ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedEmailReq(req);
+                            setEmailRemarks('');
+                            setShowEmailActionModal(true);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#0B1730] text-white text-[11px] font-semibold border-none cursor-pointer hover:bg-[#17284d]"
+                        >
+                          Process
+                        </button>
+                      ) : (
+                        <span className="text-slate-400 truncate max-w-[130px]">
+                          {req.processor?.name ? `By ${req.processor.name}` : 'Processed'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {/* Desktop Split View (Email Queue) */}
+          {viewMode === 'split' && (() => {
+            const activeEmail = emailRequests.find((r) => r.id === splitSelectedId) || emailRequests[0];
+            return emailRequests.length === 0 ? (
+              <div className="hidden md:block text-center py-12 text-slate-400 text-sm">
+                No email provisioning requests found.
+              </div>
+            ) : (
+              <div className="hidden md:grid grid-cols-12 divide-x divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white min-h-[380px]">
+                <div className="col-span-5 xl:col-span-4 h-full divide-y divide-slate-100 overflow-y-auto">
+                  {emailRequests.map((req) => {
+                    const isSelected = activeEmail?.id === req.id;
+                    return (
+                      <button
+                        key={req.id}
+                        type="button"
+                        onClick={() => setSplitSelectedId(req.id)}
+                        className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition border-y-0 border-r-0 cursor-pointer ${
+                          isSelected
+                            ? 'bg-emerald-50/70 border-l-[3px] border-l-[#059669]'
+                            : 'bg-white border-l-[3px] border-l-transparent hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <span className="truncate block text-xs font-bold text-slate-900">
+                            {req.onboardingRequest?.name || 'Employee'}
+                          </span>
+                          <p className="truncate text-[11px] font-mono text-slate-500 mt-0.5">{req.suggested_email}</p>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                          req.status === 'approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                          req.status === 'rejected' ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                          'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}>
+                          {t(req.status) || req.status}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="col-span-7 xl:col-span-8 bg-slate-50/50 p-5">
+                  {activeEmail && (
+                    <div className="space-y-4">
+                      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs flex items-center justify-between gap-3">
+                        <div>
+                          <h3 className="text-base font-bold text-slate-900">{activeEmail.onboardingRequest?.name}</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            ID: {activeEmail.onboardingRequest?.employee_id} • {activeEmail.onboardingRequest?.designation}
+                          </p>
+                        </div>
+                        {activeEmail.status === 'pending' && canProcessEmails && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedEmailReq(activeEmail);
+                              setEmailRemarks('');
+                              setShowEmailActionModal(true);
+                            }}
+                            className="rounded-xl bg-[#0B1730] px-4 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                          >
+                            Process Request
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Suggested Email</span>
+                          <p className="mt-1 text-xs font-mono font-semibold text-slate-800">{activeEmail.suggested_email}</p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Location</span>
+                          <p className="mt-1 text-xs font-semibold text-slate-800">{activeEmail.onboardingRequest?.location?.name || '—'}</p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Onboarding Step</span>
+                          <p className="mt-1 text-xs font-semibold text-slate-800">
+                            {activeEmail.onboardingRequest ? `Step ${activeEmail.onboardingRequest.step} / 6` : '—'}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">IT Action</span>
+                          <p className="mt-1 text-xs font-semibold text-slate-800">
+                            {activeEmail.status === 'pending' ? 'Pending review' : `Processed by ${activeEmail.processor?.name || 'Admin'}`}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Mobile Card View */}
           <div className="block md:hidden space-y-2.5">
@@ -1222,52 +1438,194 @@ export default function OnboardingPage() {
               <UserPlus size={48} className="mb-3 opacity-40" />
               <p className="text-sm">No onboarding requests in this queue.</p>
             </div>
-          ) : (
-            (activeTab === 'active' ? activeRequests : completedRequests).map(req => (
-              <div key={req.id}>
-                {/* Desktop List Row */}
-                <div 
-                  className="hidden md:flex items-center justify-between p-5 bg-white border border-slate-200 rounded-xl shadow-xs hover:border-slate-350 hover:shadow-sm cursor-pointer transition-all duration-150" 
+          ) : viewMode === 'cards' ? (
+            <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 py-1">
+              {(activeTab === 'active' ? activeRequests : completedRequests).map((req) => (
+                <div
+                  key={req.id}
                   onClick={() => openWizard(req.id)}
+                  className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
                 >
-                  <div className="flex items-center gap-4">
-                    <div className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${
+                  <div className="flex items-start justify-between gap-2">
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
                       req.status === 'completed' ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'
                     }`}>
-                      {req.status === 'completed' ? <CheckCircle2 size={20} /> : <User size={20} />}
+                      {req.status === 'completed' ? <CheckCircle2 size={18} /> : <User size={18} />}
                     </div>
-                    <div className="flex flex-col">
-                      <h3 className="text-sm font-semibold text-slate-800">{req.name}</h3>
-                      <div className="flex items-center gap-4 text-xs text-slate-400 mt-1">
-                        <span className="flex items-center gap-1"><Briefcase size={14} /> {req.designation} ({req.department})</span>
-                        <span className="flex items-center gap-1"><MapPin size={14} /> {req.location?.name || 'Global'}</span>
-                        <span>ID: {req.employee_id}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-6">
-                    <div className="text-right">
-                      <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Wizard Step</div>
-                      <div className="text-xs font-semibold text-slate-700 mt-0.5">Step {req.step} / 6</div>
-                    </div>
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold border min-w-[120px] justify-center ${
-                      req.status === 'completed' ? 'bg-emerald-100 text-emerald-700 border-emerald-200' : 
-                      req.status === 'draft' ? 'bg-slate-100 text-slate-600 border-slate-200' : 
-                      req.status === 'pending_approval' ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-blue-100 text-blue-700 border-blue-200'
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border capitalize ${
+                      req.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                      req.status === 'draft' ? 'bg-slate-50 text-slate-600 border-slate-200' :
+                      'bg-amber-50 text-amber-800 border-amber-200'
                     }`}>
-                      <span className="w-1.5 h-1.5 rounded-full bg-current" />
                       {req.status.replace('_', ' ')}
                     </span>
-                    <ChevronRight size={20} className="text-slate-300" />
+                  </div>
+                  <h4 className="mt-3 text-sm font-bold text-slate-900 group-hover:text-[#059669] truncate">
+                    {req.name}
+                  </h4>
+                  <p className="mt-0.5 text-xs text-slate-500 truncate">
+                    {req.designation} ({req.department})
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-[11px]">
+                    <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                      <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">Location</span>
+                      <span className="truncate block font-semibold text-slate-700">{req.location?.name || 'Global'}</span>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                      <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">Step</span>
+                      <span className="truncate block font-semibold text-slate-700">Step {req.step} / 6</span>
+                    </div>
                   </div>
                 </div>
+              ))}
+            </div>
+          ) : viewMode === 'split' ? (() => {
+            const list = activeTab === 'active' ? activeRequests : completedRequests;
+            const activeReq = list.find((r) => r.id === splitSelectedId) || list[0];
+            return (
+              <div className="hidden md:grid grid-cols-12 divide-x divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white min-h-[420px]">
+                <div className="col-span-5 xl:col-span-4 h-full divide-y divide-slate-100 overflow-y-auto">
+                  {list.map((req) => {
+                    const isSelected = activeReq?.id === req.id;
+                    return (
+                      <button
+                        key={req.id}
+                        type="button"
+                        onClick={() => setSplitSelectedId(req.id)}
+                        className={`flex w-full items-center gap-3 px-4 py-3 text-left transition border-y-0 border-r-0 cursor-pointer ${
+                          isSelected
+                            ? 'bg-emerald-50/70 border-l-[3px] border-l-[#059669]'
+                            : 'bg-white border-l-[3px] border-l-transparent hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                          req.status === 'completed' ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'
+                        }`}>
+                          {req.status === 'completed' ? <CheckCircle2 size={16} /> : <User size={16} />}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold text-slate-900">{req.name}</span>
+                            <span className="text-[10px] font-semibold text-slate-500 shrink-0">Step {req.step}/6</span>
+                          </div>
+                          <p className="truncate text-[11px] text-slate-500 mt-0.5">
+                            {req.designation} • {req.location?.name || 'Global'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="col-span-7 xl:col-span-8 bg-slate-50/50 p-5 overflow-y-auto">
+                  {activeReq && (
+                    <div className="flex flex-col gap-4">
+                      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                        <div>
+                          <h3 className="text-base font-bold text-slate-900">{activeReq.name}</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">{activeReq.designation} ({activeReq.department})</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openWizard(activeReq.id)}
+                          className="rounded-xl bg-[#0B1730] px-4 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                        >
+                          Open Wizard
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Employee ID</span>
+                          <p className="mt-1 text-xs font-mono font-semibold text-slate-800">{activeReq.employee_id || '—'}</p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Location</span>
+                          <p className="mt-1 text-xs font-semibold text-slate-800">{activeReq.location?.name || 'Global'}</p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Wizard Progress</span>
+                          <p className="mt-1 text-xs font-semibold text-slate-800">Step {activeReq.step} of 6</p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Status</span>
+                          <p className="mt-1 text-xs font-semibold capitalize text-slate-800">{activeReq.status.replace('_', ' ')}</p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })() : (
+            <>
+              {/* Desktop Table View */}
+              <div className="hidden md:block bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        <th className="py-3 pl-5 pr-4">Employee</th>
+                        <th className="px-4 py-3">Designation / Dept</th>
+                        <th className="px-4 py-3">Location</th>
+                        <th className="px-4 py-3">Wizard Step</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="py-3 pl-4 pr-5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {(activeTab === 'active' ? activeRequests : completedRequests).map(req => (
+                        <tr
+                          key={req.id}
+                          onClick={() => openWizard(req.id)}
+                          className="hover:bg-slate-50/70 transition-colors cursor-pointer"
+                        >
+                          <td className="py-2.5 pl-5 pr-4">
+                            <div className="flex items-center gap-3">
+                              <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                                req.status === 'completed' ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'
+                              }`}>
+                                {req.status === 'completed' ? <CheckCircle2 size={17} /> : <User size={17} />}
+                              </div>
+                              <div>
+                                <div className="font-semibold text-slate-900">{req.name}</div>
+                                <div className="text-[11px] text-slate-400 font-mono">ID: {req.employee_id || '—'}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 text-xs text-slate-700">
+                            <div className="font-semibold">{req.designation || '—'}</div>
+                            <div className="text-[11px] text-slate-400">{req.department || '—'}</div>
+                          </td>
+                          <td className="px-4 py-2.5 text-xs font-medium text-slate-600">
+                            {req.location?.name || 'Global'}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs font-semibold text-slate-700">
+                            Step {req.step} / 6
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border capitalize ${
+                              req.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                              req.status === 'draft' ? 'bg-slate-50 text-slate-600 border-slate-200' :
+                              req.status === 'pending_approval' ? 'bg-amber-50 text-amber-800 border-amber-200' :
+                              'bg-blue-50 text-blue-700 border-blue-200'
+                            }`}>
+                              <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                              {req.status.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pl-4 pr-5 text-right">
+                            <ChevronRight size={17} className="inline text-slate-400" />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
-                {/* Mobile Card Layout */}
-                <div 
-                  className="block md:hidden bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl px-3 py-2.5 shadow-2xs flex flex-col transition-all cursor-pointer active:scale-[0.99]"
-                  onClick={() => openWizard(req.id)}
-                >
+              {/* Mobile Card Layout */}
+              <div className="block md:hidden space-y-2.5">
+                {(activeTab === 'active' ? activeRequests : completedRequests).map(req => (
+                  <div key={req.id}>
                   {/* Top Row: Name & Role on left, Right Action button */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
@@ -1350,54 +1708,27 @@ export default function OnboardingPage() {
                       </div>
                     </div>
                   </div>
-                </div>
+                  </div>
+                ))}
               </div>
-            ))
+            </>
           )}
         </div>
       )}
 
-      {/* Pagination Controls */}
-      {totalPages > 1 && (
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-3 mt-5 pt-4 border-t border-slate-200">
-          <div className="text-xs sm:text-sm text-slate-500 text-center sm:text-left">
-            Showing {Math.min((page - 1) * limit + 1, total)} to {Math.min(page * limit, total)} of {total} entries
-          </div>
-          <div className="flex gap-1.5 items-center">
-            <button 
-              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" 
-              onClick={() => setPage(p => Math.max(p - 1, 1))} 
-              disabled={page === 1}
-            >
-              Previous
-            </button>
-            <span className="text-xs font-semibold text-slate-600 px-2 sm:hidden">
-              Page {page} / {totalPages}
-            </span>
-            <div className="hidden sm:flex gap-1.5">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                <button 
-                  key={p} 
-                  className={page === p 
-                    ? "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white cursor-pointer" 
-                    : "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer"
-                  } 
-                  onClick={() => setPage(p)}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-            <button 
-              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" 
-              onClick={() => setPage(p => Math.min(p + 1, totalPages))} 
-              disabled={page === totalPages}
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      )}
+        {/* Pagination Controls */}
+        <PaginationBar
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          limit={limit}
+          onPageChange={setPage}
+          onLimitChange={(val) => { setLimit(val); setPage(1); }}
+          limitOptions={viewMode === 'cards' ? [4, 8, 12, 16] : [5, 10, 15, 20]}
+          itemLabel="records"
+          className="mt-auto"
+        />
+      </div>
 
       {/* Start Onboarding Modal */}
       <Modal 
@@ -2405,6 +2736,6 @@ export default function OnboardingPage() {
           </div>
         </div>
       )}
-    </AppLayout>
+    </>
   );
 }

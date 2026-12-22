@@ -1,29 +1,55 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { lockScroll, unlockScroll } from '@/lib/scrollLock';
 
 export default function Modal({ isOpen, onClose, title, children, footer, size = 'md', overflowVisible = false }) {
+  const [rendered, setRendered] = useState(isOpen);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setRendered(true);
+      const openTimer = setTimeout(() => setVisible(true), 20);
+      return () => clearTimeout(openTimer);
+    }
+    setVisible(false);
+    const closeTimer = setTimeout(() => setRendered(false), 280);
+    return () => clearTimeout(closeTimer);
+  }, [isOpen]);
+
   useEffect(() => {
     if (isOpen) {
       lockScroll();
+      const handleKeyDown = (e) => {
+        if (e.key === 'Escape') onClose?.();
+      };
+      document.addEventListener('keydown', handleKeyDown);
       return () => {
+        document.removeEventListener('keydown', handleKeyDown);
         unlockScroll();
       };
     }
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!rendered || typeof document === 'undefined') return null;
 
   const maxWidthClass = size === 'lg' ? 'sm:max-w-[920px]' : size === 'xl' ? 'sm:max-w-[1150px]' : 'sm:max-w-[560px]';
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 bg-black/50 z-[500] backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-sheet-fade-in overscroll-contain"
+      className={`fixed inset-0 bg-black/50 z-[500] backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain transition-opacity duration-[280ms] ease-out ${
+        visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+      }`}
       onClick={onClose}
     >
       <div
-        className={`bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl sm:shadow-xl w-full ${maxWidthClass} max-h-[88vh] sm:max-h-[90vh] flex flex-col max-sm:animate-sheet-slide-up overflow-hidden`}
+        className={`bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl sm:shadow-xl w-full ${maxWidthClass} max-h-[88vh] sm:max-h-[90vh] flex flex-col overflow-hidden transform transition-all duration-[280ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          visible
+            ? 'translate-y-0 sm:scale-100 opacity-100'
+            : 'translate-y-10 sm:translate-y-3 sm:scale-95 opacity-0'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Drag Handle Indicator */}
@@ -56,7 +82,8 @@ export default function Modal({ isOpen, onClose, title, children, footer, size =
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

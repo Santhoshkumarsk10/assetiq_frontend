@@ -1,8 +1,8 @@
 "use client";
 import { useState, useEffect, useCallback, Suspense, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import AppLayout from "@/components/AppLayout";
 import SearchableSelect from "@/components/SearchableSelect";
+import PaginationBar from "@/components/PaginationBar";
 import ExportDropdown from "@/components/ExportDropdown";
 import DateRangePicker from "@/components/DateRangePicker";
 import { useLanguage } from "@/context/LanguageContext";
@@ -437,8 +437,8 @@ function TicketsReportPageInner() {
   ].filter(item => item.value > 0);
 
   return (
-    <AppLayout>
-      <div className="mx-auto space-y-4 sm:space-y-6 pt-3 sm:pt-5 mb-6">
+    <>
+      <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-100 shadow-xs">
           <div>
@@ -450,14 +450,6 @@ function TicketsReportPageInner() {
             </p>
           </div>
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end sm:justify-start">
-            <button
-              onClick={loadData}
-              className="p-2 sm:p-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer bg-white shadow-2xs shrink-0"
-              title="Refresh Data"
-              aria-label="Refresh Data"
-            >
-              <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
-            </button>
             <ExportDropdown onExport={handleExport} disabled={loading} />
           </div>
         </div>
@@ -1000,13 +992,19 @@ function TicketsReportPageInner() {
           </div>
 
           {/* Persistent, Responsive Pagination */}
-          <TablePagination
-            currentPage={page}
-            totalItems={totalItems}
+          <PaginationBar
+            page={page}
+            totalPages={Math.max(1, Math.ceil(totalItems / limit))}
+            total={totalItems}
             limit={limit}
             onPageChange={setPage}
-            onLimitChange={setLimit}
-            currentItemsCount={tickets.length}
+            onLimitChange={(val) => {
+              setLimit(val);
+              setPage(1);
+            }}
+            itemLabel="tickets"
+            limitOptions={[5, 10, 15, 20]}
+            className="px-4 pb-3"
           />
         </div>
       </div>
@@ -1149,7 +1147,7 @@ function TicketsReportPageInner() {
           </div>
         </div>
       )}
-    </AppLayout>
+    </>
   );
 }
 

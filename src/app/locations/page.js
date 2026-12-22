@@ -1,12 +1,13 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import AppLayout from '@/components/AppLayout';
-import AnimatedPageTitle from '@/components/AnimatedPageTitle';
+import { createPortal } from 'react-dom';
 import Modal from '@/components/Modal';
+import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import { LocationsListSkeleton, CardGridSkeleton } from '@/components/ListSkeleton';
 import SearchableSelect from '@/components/SearchableSelect';
 import LocationSticker from '@/components/LocationSticker';
 import { locationApi } from '@/lib/api';
-import { Search, Plus, Pencil, Trash2, MapPin, X, Globe, Phone, Upload, Image as ImageIcon, SlidersHorizontal, MoreVertical } from 'lucide-react';
+import { Search, Plus, Pencil, Trash2, MapPin, X, Globe, Phone, Upload, Image as ImageIcon, SlidersHorizontal, MoreVertical, LayoutGrid, List, CheckCircle2, Download } from 'lucide-react';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useAuth } from '@/context/AuthContext';
@@ -32,10 +33,63 @@ export default function LocationsPage() {
   const [saving, setSaving] = useState(false);
   const [showMobileFilterSheet, setShowMobileFilterSheet] = useState(false);
   const [activeActionMenuId, setActiveActionMenuId] = useState(null);
+  const [viewMode, setViewMode] = useState('cards');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [splitSelectedId, setSplitSelectedId] = useState(null);
+  const [locationStats, setLocationStats] = useState(null);
+  const [drawerLoc, setDrawerLoc] = useState(null);
+  const [renderDrawerLoc, setRenderDrawerLoc] = useState(null);
+  const [drawerVisible, setDrawerVisible] = useState(false);
+
+  useEffect(() => {
+    if (drawerLoc) {
+      setRenderDrawerLoc(drawerLoc);
+      const openTimer = setTimeout(() => setDrawerVisible(true), 20);
+      return () => clearTimeout(openTimer);
+    }
+    setDrawerVisible(false);
+    const closeTimer = setTimeout(() => setRenderDrawerLoc(null), 380);
+    return () => clearTimeout(closeTimer);
+  }, [drawerLoc]);
+
+  const exportLocationsCsv = () => {
+    const rows = [
+      ['ID', 'Name', 'Country Code', 'Address', 'Status'],
+      ...locations.map((l) => [
+        l.id,
+        l.name || '',
+        l.country_code || '',
+        l.address || '',
+        l.is_active !== false && l.status !== 'inactive' ? 'Active' : 'Inactive',
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'assetcare_locations.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Exported assetcare_locations.csv', 'success');
+  };
 
   // Pagination states
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(12);
+  const [limit, setLimit] = useState(8);
+
+  const handleViewModeChange = (nextMode) => {
+    setViewMode(nextMode);
+    if (nextMode === 'cards' && ![4, 8, 12, 16].includes(limit)) {
+      setLimit(8);
+      setPage(1);
+    } else if (nextMode !== 'cards' && ![5, 10, 15, 20].includes(limit)) {
+      setLimit(10);
+      setPage(1);
+    }
+  };
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -43,6 +97,7 @@ export default function LocationsPage() {
     try {
       const data = await locationApi.list({ page, limit, search, paginate: true });
       setLocations(data.locations || []);
+      if (data.stats) setLocationStats(data.stats);
       if (data.pagination) {
         setTotal(data.pagination.total);
         setTotalPages(data.pagination.totalPages);
@@ -94,7 +149,15 @@ export default function LocationsPage() {
     return () => clearTimeout(timer);
   }, [loadLocations]);
 
-  const filtered = locations;
+  const filtered = locations.filter((loc) => {
+    const isActive = loc.is_active !== false && loc.status !== 'inactive';
+    if (statusFilter === 'active') return isActive;
+    if (statusFilter === 'inactive') return !isActive;
+    return true;
+  });
+
+  const activeOfficesCount = locations.filter((loc) => loc.is_active !== false && loc.status !== 'inactive').length;
+  const uniqueCodesCount = new Set(locations.map((l) => l.country_code).filter(Boolean)).size;
 
   const openAdd = () => {
     setEditingLoc(null);
@@ -185,53 +248,77 @@ export default function LocationsPage() {
   };
 
   return (
-    <AppLayout>
-      {/* Header Section */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 mb-4 sm:mb-6 pt-3 sm:pt-5">
-        <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-3">
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <AnimatedPageTitle title="Locations" />
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-slate-200 shadow-2xs">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
-              <span className="text-[11px] sm:text-xs text-slate-500 font-medium">Locations</span>
-              <span className="text-[11px] sm:text-xs font-bold text-slate-900 font-mono bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded-md leading-none">
-                {total}
-              </span>
-            </div>
+    <>
+      {/* Summary KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          className={`group flex items-center justify-between rounded-xl border bg-white p-3.5 sm:p-4 text-left shadow-xs transition-all cursor-pointer ${
+            statusFilter === 'all' ? 'border-teal-400 ring-1 ring-teal-500/20' : 'border-slate-200/90 hover:border-slate-300'
+          }`}
+        >
+          <div>
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Total Locations</p>
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900">{locationStats?.totalLocations ?? total}</p>
           </div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition group-hover:bg-[#0e1a4a] group-hover:text-white">
+            <MapPin size={18} />
+          </div>
+        </button>
 
-          {canAdd && (
-            <button
-              className="sm:hidden inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors shrink-0"
-              onClick={openAdd}
-            >
-              <Plus size={15} /> Add
-            </button>
-          )}
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'active' ? 'all' : 'active')}
+          className={`group flex items-center justify-between rounded-xl border bg-white p-3.5 sm:p-4 text-left shadow-xs transition-all cursor-pointer ${
+            statusFilter === 'active' ? 'border-emerald-400 ring-1 ring-emerald-500/20' : 'border-slate-200/90 hover:border-emerald-300'
+          }`}
+        >
+          <div>
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Active Offices</p>
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-emerald-600">{activeOfficesCount}</p>
+          </div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 transition group-hover:bg-emerald-600 group-hover:text-white">
+            <CheckCircle2 size={18} />
+          </div>
+        </button>
+
+        <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-xs">
+          <div>
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Regions / Codes</p>
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900">{uniqueCodesCount}</p>
+          </div>
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+            <Globe size={18} />
+          </div>
         </div>
 
-        {canAdd && (
-          <div className="hidden sm:flex items-center justify-end gap-2.5 shrink-0">
-            <button
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm hover:shadow transition-all duration-200 shrink-0"
-              onClick={openAdd}
-            >
-              <Plus size={18} /> Add New Location
-            </button>
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === 'inactive' ? 'all' : 'inactive')}
+          className={`group flex items-center justify-between rounded-xl border bg-white p-3.5 sm:p-4 text-left shadow-xs transition-all cursor-pointer ${
+            statusFilter === 'inactive' ? 'border-amber-400 ring-1 ring-amber-500/20' : 'border-slate-200/90 hover:border-amber-300'
+          }`}
+        >
+          <div>
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Inactive</p>
+            <p className="mt-1 text-xl sm:text-2xl font-bold text-amber-600">
+              {locations.filter((l) => l.is_active === false || l.status === 'inactive').length}
+            </p>
           </div>
-        )}
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 transition group-hover:bg-amber-500 group-hover:text-white">
+            <X size={18} />
+          </div>
+        </button>
       </div>
 
       {/* Main Container */}
-      <div className="space-y-4 sm:space-y-6">
-        {/* Desktop Search & Filter Bar */}
-        <div className="hidden md:flex bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs flex-row gap-4 items-center justify-between">
-          <div className="flex-1 relative">
-            <div className="flex items-center gap-2 bg-slate-50/70 border border-slate-200/80 rounded-xl px-4 py-2.5 focus-within:border-emerald-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-100 transition-all">
-              <Search size={18} className="text-slate-400 shrink-0" />
+      <div className="space-y-4">
+        {/* Desktop Search & Filter Toolbar */}
+        <div className="hidden md:flex bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-xs flex-row gap-3 items-center justify-between">
+          <div className="flex-1 max-w-md relative">
+            <div className="flex items-center gap-2 bg-slate-50/70 border border-slate-200/80 rounded-xl h-9 px-3.5 focus-within:border-teal-500 focus-within:bg-white transition-all">
+              <Search size={16} className="text-slate-400 shrink-0" />
               <input
                 placeholder="Search locations by name..."
                 value={searchInput}
@@ -246,19 +333,18 @@ export default function LocationsPage() {
                 }}
                 onFocus={() => setShowSuggestions(true)}
                 onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                className="border-none bg-transparent outline-none text-sm text-slate-800 w-full placeholder-slate-400"
+                className="border-none bg-transparent outline-none text-xs sm:text-sm text-slate-800 w-full placeholder-slate-400"
               />
               {searchInput && (
                 <button
                   onClick={() => handleSearchInputChange('')}
                   className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer border-none bg-transparent p-0.5 rounded"
                 >
-                  <X size={16} />
+                  <X size={15} />
                 </button>
               )}
             </div>
 
-            {/* Suggestions Dropdown */}
             {showSuggestions && suggestions.length > 0 && (
               <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg z-50 max-h-60 overflow-y-auto py-1.5 divide-y divide-slate-50">
                 {suggestions.map((item, idx) => (
@@ -280,22 +366,55 @@ export default function LocationsPage() {
             )}
           </div>
 
-          <div className="w-auto flex items-center justify-end gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap justify-end">
+            {/* Status Filter Pills */}
+            {statusFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className="h-9 px-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer inline-flex items-center gap-1.5 capitalize shrink-0"
+              >
+                <span>{statusFilter}</span>
+                <X size={13} />
+              </button>
+            )}
+
+            <ViewModeSwitcher viewMode={viewMode} onChange={handleViewModeChange} />
+
+            <button
+              type="button"
+              onClick={exportLocationsCsv}
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer shrink-0"
+            >
+              <Download size={14} className="text-slate-500" />
+              Export CSV
+            </button>
+
             <SearchableSelect
-              options={[
-                { value: 6, label: '6 per page' },
-                { value: 9, label: '9 per page' },
-                { value: 12, label: '12 per page' },
-                { value: 24, label: '24 per page' },
-                { value: 48, label: '48 per page' },
-              ]}
+              options={(viewMode === 'cards' ? [4, 8, 12, 16] : [5, 10, 15, 20]).map((n) => ({
+                value: n,
+                label: `${n} per page`,
+              }))}
               value={limit}
               onChange={(val) => {
                 setLimit(val);
                 setPage(1);
               }}
-              className="w-[150px]"
+              className="w-[125px]"
             />
+
+            {canAdd && (
+              <button
+                className="group inline-flex items-center justify-center h-9 px-3 hover:px-4 rounded-xl text-xs font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all duration-300 ease-out shrink-0 whitespace-nowrap overflow-hidden"
+                onClick={openAdd}
+                aria-label="Add New Location"
+              >
+                <Plus size={17} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
+                <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[160px] group-hover:opacity-100 group-hover:ml-1.5">
+                  Add Location
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -403,14 +522,9 @@ export default function LocationsPage() {
           )}
         </div>
 
-        <p className="text-xs text-slate-500 mb-2.5 sm:mb-3">Showing <strong>{filtered.length}</strong> of {total} locations</p>
-
         {/* Card Grid Layout (2-Column on Mobile, 2-Column on SM, 3-Column on LG) */}
         {loading ? (
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-16 sm:p-20 flex flex-col items-center justify-center text-slate-400 gap-3 text-sm shadow-xs">
-            <div className="w-8 h-8 border-3 border-slate-200 border-t-emerald-500 rounded-full animate-spin" />
-            <span>Loading locations...</span>
-          </div>
+          viewMode === 'cards' ? <CardGridSkeleton cards={limit || 8} /> : <LocationsListSkeleton rows={limit || 10} />
         ) : filtered.length === 0 ? (
           <div className="bg-white border border-slate-200/90 rounded-2xl py-16 sm:py-20 px-6 text-center text-slate-400 flex flex-col items-center justify-center shadow-xs">
             <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-500 flex items-center justify-center mb-4">
@@ -543,8 +657,170 @@ export default function LocationsPage() {
               })}
             </div>
 
-            {/* Desktop / Tablet Cards View (Unchanged) */}
-            <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-5">
+            {/* Desktop / Tablet Views (Table, Cards, or Split) */}
+            {viewMode === 'table' ? (
+              <div key="loc-table" className="hidden sm:block bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs animate-tab-in">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        <th className="py-3.5 pl-5 pr-4">Location</th>
+                        <th className="px-4 py-3.5">Dial Code</th>
+                        <th className="px-4 py-3.5">Address</th>
+                        <th className="px-4 py-3.5">Status</th>
+                        <th className="px-4 py-3.5">ID</th>
+                        <th className="py-3.5 pl-4 pr-5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-[13px]">
+                      {filtered.map((loc) => {
+                        const isActive = loc.is_active !== false && loc.status !== 'inactive';
+                        return (
+                          <tr key={loc.id} onClick={() => setDrawerLoc(loc)} className="hover:bg-slate-50/70 transition-colors cursor-pointer">
+                            <td className="py-3 pl-5 pr-4 font-semibold text-slate-900">
+                              <div className="flex items-center gap-3">
+                                <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center overflow-hidden shrink-0">
+                                  <LocationSticker locationName={loc.name} image={loc.image || loc.image_url} />
+                                </div>
+                                <span>{loc.name}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-slate-600 font-mono text-xs">{loc.country_code || '—'}</td>
+                            <td className="px-4 py-3 text-slate-500 max-w-[260px] truncate">{loc.address || 'No address specified'}</td>
+                            <td className="px-4 py-3">
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                                {isActive ? 'Active' : 'Inactive'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-slate-400 font-mono text-xs">#{loc.id}</td>
+                            <td className="py-3 pl-4 pr-5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                {canEdit && (
+                                  <button
+                                    onClick={() => openEdit(loc)}
+                                    title="Edit Location"
+                                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-emerald-600 hover:border-emerald-200 hover:bg-emerald-50 flex items-center justify-center transition-colors cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {canDelete && (
+                                  <button
+                                    onClick={() => handleDelete(loc.id, loc.name)}
+                                    title="Delete Location"
+                                    className="w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : viewMode === 'split' ? (() => {
+              const activeLoc = filtered.find((l) => l.id === splitSelectedId) || filtered[0];
+              const isActive = activeLoc ? (activeLoc.is_active !== false && activeLoc.status !== 'inactive') : true;
+              return (
+                <div className="hidden sm:grid grid-cols-12 divide-x divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden bg-white shadow-xs min-h-[420px]">
+                  <div className="col-span-5 xl:col-span-4 h-full divide-y divide-slate-100 overflow-y-auto">
+                    {filtered.map((loc) => {
+                      const isSelected = activeLoc?.id === loc.id;
+                      const locActive = loc.is_active !== false && loc.status !== 'inactive';
+                      return (
+                        <button
+                          key={loc.id}
+                          type="button"
+                          onClick={() => setSplitSelectedId(loc.id)}
+                          className={`flex w-full items-center gap-3 px-4 py-3 text-left transition border-y-0 border-r-0 cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-50/70 border-l-[3px] border-l-[#059669]'
+                              : 'bg-white border-l-[3px] border-l-transparent hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center overflow-hidden shrink-0">
+                            <LocationSticker locationName={loc.name} image={loc.image || loc.image_url} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-bold text-slate-900">{loc.name}</span>
+                              <span className={`h-2 w-2 shrink-0 rounded-full ${locActive ? 'bg-[#00B86B]' : 'bg-slate-400'}`} />
+                            </div>
+                            <p className="truncate text-[11px] text-slate-500 mt-0.5">
+                              {loc.country_code || 'Global'} {loc.address ? `• ${loc.address}` : ''}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="col-span-7 xl:col-span-8 bg-slate-50/50 p-5 overflow-y-auto">
+                    {activeLoc && (
+                      <div className="flex flex-col gap-4">
+                        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                          <div className="flex items-center gap-3.5">
+                            <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-center overflow-hidden shrink-0">
+                              <LocationSticker locationName={activeLoc.name} image={activeLoc.image || activeLoc.image_url} />
+                            </div>
+                            <div>
+                              <h3 className="text-base font-bold text-slate-900">{activeLoc.name}</h3>
+                              <span className={`mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                isActive ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' : 'bg-slate-100 text-slate-600'
+                              }`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                                {isActive ? 'Active' : 'Inactive'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => openEdit(activeLoc)}
+                                className="rounded-xl bg-[#0B1730] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                              >
+                                Edit Location
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(activeLoc.id, activeLoc.name)}
+                                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Dial Code</span>
+                            <p className="mt-1 text-xs font-semibold text-slate-800">{activeLoc.country_code || '—'}</p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Location ID</span>
+                            <p className="mt-1 text-xs font-mono font-semibold text-slate-800">#{activeLoc.id}</p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 sm:col-span-2">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Address</span>
+                            <p className="mt-1 text-xs font-medium text-slate-700 leading-relaxed">{activeLoc.address || 'No address specified'}</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })() : (
+              <div key="loc-grid" className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 animate-tab-in">
               {filtered.map((loc) => {
                 const sticker = getLocationSticker(loc.name);
                 const isActive = loc.is_active !== false && loc.status !== 'inactive';
@@ -552,7 +828,8 @@ export default function LocationsPage() {
                 return (
                   <div
                     key={loc.id}
-                    className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between group relative overflow-hidden"
+                    onClick={() => setDrawerLoc(loc)}
+                    className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between group relative overflow-hidden cursor-pointer"
                   >
                     {/* Top Header inside Card */}
                     <div>
@@ -649,6 +926,7 @@ export default function LocationsPage() {
                 );
               })}
             </div>
+            )}
           </>
         )}
 
@@ -934,6 +1212,94 @@ export default function LocationsPage() {
           )}
         </div>
       </Modal>
-    </AppLayout>
+
+      {/* Slide-Over Location Details Drawer */}
+      {renderDrawerLoc && typeof document !== 'undefined' && createPortal(
+        <div className={`fixed inset-0 z-[500] flex justify-end ${drawerVisible ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+          <div
+            onClick={() => setDrawerLoc(null)}
+            className={`fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] transition-opacity duration-[380ms] ease-out ${
+              drawerVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          <aside
+            className={`relative z-10 flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transform transition-transform duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              drawerVisible ? 'translate-x-0' : 'translate-x-full'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <h3 className="text-sm font-bold text-slate-900">Location Details</h3>
+              <button
+                type="button"
+                onClick={() => setDrawerLoc(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 border-none bg-transparent cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-center overflow-hidden shrink-0">
+                  <LocationSticker locationName={renderDrawerLoc.name} image={renderDrawerLoc.image || renderDrawerLoc.image_url} />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="truncate text-lg font-bold text-slate-900">{renderDrawerLoc.name}</h2>
+                  <span className={`mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                    renderDrawerLoc.is_active !== false && renderDrawerLoc.status !== 'inactive'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}>
+                    {renderDrawerLoc.is_active !== false && renderDrawerLoc.status !== 'inactive' ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Location ID</span>
+                  <span className="font-mono font-semibold text-slate-800">#{renderDrawerLoc.id}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Dial Code</span>
+                  <span className="font-semibold text-slate-800">{renderDrawerLoc.country_code || '—'}</span>
+                </div>
+                <div className="pt-2 border-t border-slate-200/70">
+                  <span className="block text-slate-500 mb-1">Address</span>
+                  <p className="text-slate-700 leading-relaxed">{renderDrawerLoc.address || 'No address specified'}</p>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50 px-6 py-4">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerLoc;
+                    setDrawerLoc(null);
+                    openEdit(target);
+                  }}
+                  className="flex-1 rounded-xl bg-[#0B1730] px-3 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                >
+                  Edit Location
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerLoc;
+                    setDrawerLoc(null);
+                    handleDelete(target.id, target.name);
+                  }}
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 cursor-pointer"
+                >
+                  Delete
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>,
+        document.body
+      )}
+    </>
   );
 }

@@ -1,14 +1,16 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import AppLayout from '@/components/AppLayout';
-import AnimatedPageTitle from '@/components/AnimatedPageTitle';
+import { createPortal } from 'react-dom';
 import Modal from '@/components/Modal';
+import PaginationBar from '@/components/PaginationBar';
+import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import { LicenseListSkeleton, CardGridSkeleton } from '@/components/ListSkeleton';
 import StatusBadge from '@/components/StatusBadge';
 import SearchableSelect from '@/components/SearchableSelect';
 import DatePicker from '@/components/DatePicker';
-import { licenseApi } from '@/lib/api';
+import { licenseApi, userApi } from '@/lib/api';
 import { socket } from '@/lib/socket';
-import { Search, Plus, Eye, Pencil, Trash2, KeyRound, X, Calendar, User, RefreshCw, CheckCircle, XCircle, Bell, SlidersHorizontal, MoreVertical } from 'lucide-react';
+import { Search, Plus, Eye, Pencil, Trash2, KeyRound, X, Calendar, User, RefreshCw, CheckCircle, XCircle, Bell, SlidersHorizontal, MoreVertical, Copy, Download } from 'lucide-react';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useAuth } from '@/context/AuthContext';
@@ -37,6 +39,48 @@ export default function LicensePage() {
   const [licenses, setLicenses] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [openDesktopMenu, setOpenDesktopMenu] = useState(null);
+  const [renderDesktopMenu, setRenderDesktopMenu] = useState(null);
+  const [desktopMenuVisible, setDesktopMenuVisible] = useState(false);
+  const [drawerLicense, setDrawerLicense] = useState(null);
+  const [renderDrawerLicense, setRenderDrawerLicense] = useState(null);
+  const [drawerVisible, setDrawerVisible] = useState(false);
+  const [viewMode, setViewMode] = useState('table');
+  const [splitSelectedId, setSplitSelectedId] = useState(null);
+  const [licenseStats, setLicenseStats] = useState(null);
+
+  const handleViewModeChange = (nextMode) => {
+    setViewMode(nextMode);
+    if (nextMode === 'cards' && ![4, 8, 12, 16].includes(limit)) {
+      setLimit(8);
+      setPage(1);
+    } else if (nextMode !== 'cards' && ![5, 10, 15, 20].includes(limit)) {
+      setLimit(10);
+      setPage(1);
+    }
+  };
+
+  useEffect(() => {
+    if (drawerLicense) {
+      setRenderDrawerLicense(drawerLicense);
+      const openTimer = setTimeout(() => setDrawerVisible(true), 20);
+      return () => clearTimeout(openTimer);
+    }
+    setDrawerVisible(false);
+    const closeTimer = setTimeout(() => setRenderDrawerLicense(null), 380);
+    return () => clearTimeout(closeTimer);
+  }, [drawerLicense]);
+
+  useEffect(() => {
+    if (openDesktopMenu) {
+      setRenderDesktopMenu(openDesktopMenu);
+      const openTimer = setTimeout(() => setDesktopMenuVisible(true), 16);
+      return () => clearTimeout(openTimer);
+    }
+    setDesktopMenuVisible(false);
+    const closeTimer = setTimeout(() => setRenderDesktopMenu(null), 180);
+    return () => clearTimeout(closeTimer);
+  }, [openDesktopMenu]);
 
   // Pagination & Filtering
   const [page, setPage] = useState(1);
@@ -92,6 +136,7 @@ export default function LicensePage() {
       });
       setLicenses(data.licenses || []);
       setUsers(data.users || []);
+      if (data.stats) setLicenseStats(data.stats);
       if (data.pagination) {
         setTotal(data.pagination.total);
         setTotalPages(data.pagination.totalPages);
@@ -254,6 +299,24 @@ export default function LicensePage() {
 
   const handleTriggerTest = async () => {
     try {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        let perm = Notification.permission;
+        if (perm === 'default') {
+          perm = await Notification.requestPermission();
+        }
+        if (perm === 'granted') {
+          try {
+            const { requestForToken } = await import('@/lib/firebase');
+            const token = await requestForToken();
+            if (token && localStorage.getItem('last_fcm_token') !== token) {
+              await userApi.updateFcmToken(token);
+              localStorage.setItem('last_fcm_token', token);
+            }
+          } catch {}
+        } else if (perm === 'denied') {
+          showToast('Browser notifications are blocked. Allow Notifications in site settings to see desktop alerts.', 'warning');
+        }
+      }
       await licenseApi.triggerTest();
       showToast('Test notification triggered successfully! Check your email & device alerts.', 'success');
     } catch (e) {
@@ -326,23 +389,111 @@ export default function LicensePage() {
     }
   };
 
+  const exportLicensesCsv = () => {
+    const rows = [
+      ['ID', 'Software', 'License Key', 'Type', 'Assigned To', 'Valid Until', 'Status'],
+      ...licenses.map((l) => [
+        l.id,
+        l.software_name || '',
+        l.license_key || '',
+        l.license_type || 'validity',
+        l.user?.name || 'Unassigned',
+        l.valid_until || 'Perpetual',
+        l.status || '',
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'assetcare_licenses.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Exported assetcare_licenses.csv', 'success');
+  };
+
   return (
-    <AppLayout>
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2.5 sm:gap-4 mb-4 sm:mb-6 pt-3 sm:pt-5">
-        <div className="w-full sm:w-auto flex items-center justify-between gap-2.5">
-          <AnimatedPageTitle title="License Management" className="!text-lg sm:!text-2xl md:!text-3xl whitespace-nowrap" />
-          {canAdd && (
+    <>
+      {/* 4-Card KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+        {[
+          {
+            label: 'Total Licenses',
+            value: licenseStats?.totalLicenses ?? (total || licenses.length),
+            sub: 'All seats & keys',
+            statusVal: '',
+            icon: KeyRound,
+          },
+          {
+            label: 'Available',
+            value: licenseStats?.availableLicenses ?? licenses.filter((l) => l.status === 'available').length,
+            sub: 'Unassigned',
+            statusVal: 'available',
+            icon: CheckCircle,
+          },
+          {
+            label: 'Active',
+            value: licenseStats?.activeLicenses ?? licenses.filter((l) => l.status === 'active').length,
+            sub: 'In use',
+            statusVal: 'active',
+            icon: Bell,
+          },
+          {
+            label: 'Expired',
+            value: licenseStats?.expiredLicenses ?? licenses.filter((l) => l.status === 'expired').length,
+            sub: 'Needs renewal',
+            statusVal: 'expired',
+            icon: XCircle,
+          },
+        ].map((kpi) => {
+          const Icon = kpi.icon;
+          const isActive = statusFilter === kpi.statusVal;
+          return (
             <button
-              className="sm:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border-none bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white transition-all shrink-0 shadow-xs cursor-pointer"
-              onClick={openAdd}
-              title="Add License"
-              aria-label="Add License"
+              key={kpi.label}
+              type="button"
+              onClick={() => {
+                setStatusFilter((prev) => (prev === kpi.statusVal ? '' : kpi.statusVal));
+                setPage(1);
+              }}
+              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
+                isActive
+                  ? 'border-emerald-400 ring-1 ring-emerald-100'
+                  : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
+              }`}
             >
-              <Plus size={18} />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">{kpi.label}</p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
+                    {Number(kpi.value || 0).toLocaleString()}
+                  </p>
+                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">{kpi.sub}</span>
+                </div>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-600 transition group-hover:bg-[#0B1730] group-hover:text-white shrink-0">
+                <Icon size={18} strokeWidth={2.2} />
+              </div>
             </button>
-          )}
-        </div>
+          );
+        })}
+      </div>
+
+      {/* Page Actions */}
+      <div className="flex justify-end sm:items-center gap-2.5 sm:gap-4 mb-4">
+        {canAdd && (
+          <button
+            className="sm:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border-none bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white transition-all shrink-0 shadow-xs cursor-pointer"
+            onClick={openAdd}
+            title="Add License"
+            aria-label="Add License"
+          >
+            <Plus size={18} />
+          </button>
+        )}
         {(canAdd || canDecideRenew) && (
           <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap sm:flex-nowrap shrink-0">
             {canDecideRenew && (
@@ -368,12 +519,14 @@ export default function LicensePage() {
                   <span className="sm:hidden">Test Alert</span>
                 </button>
                 <button
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shrink-0 whitespace-nowrap shadow-xs"
+                  className="hidden sm:inline-flex group items-center justify-center h-10 px-3 hover:px-4 rounded-xl text-sm font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-all duration-300 ease-out shrink-0 whitespace-nowrap overflow-hidden shadow-xs"
                   onClick={openAdd}
-                  title="Add License"
+                  aria-label="Add License"
                 >
-                  <Plus size={16} className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] shrink-0" />
-                  <span>Add License</span>
+                  <Plus size={18} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
+                  <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[140px] group-hover:opacity-100 group-hover:ml-1.5">
+                    Add License
+                  </span>
                 </button>
               </>
             )}
@@ -382,38 +535,51 @@ export default function LicensePage() {
       </div>
 
       {/* Main Content Box */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-6 shadow-xs w-full max-w-full">
-        {/* Desktop Filter Row */}
-        <div className="hidden md:flex items-center gap-3 mb-4 flex-wrap">
-          <form onSubmit={handleSearchSubmit} className="flex-1 relative min-w-[280px]">
-            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-4 py-2.5">
-              <Search size={18} className="text-slate-400 shrink-0" />
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs w-full max-w-full flex-1 flex flex-col">
+        {/* Desktop Filter Row (Search + View Switcher + Export) */}
+        <div className="hidden md:flex items-center justify-between gap-2.5 mb-3">
+          <form onSubmit={handleSearchSubmit} className="flex-1 relative max-w-md min-w-[220px]">
+            <div className="flex items-center gap-2 bg-slate-50/70 focus-within:bg-white border border-slate-200 focus-within:border-teal-500 rounded-xl h-9 px-3.5 transition-colors">
+              <Search size={16} className="text-slate-400 shrink-0" />
               <input
                 placeholder="Search by software title or license key..."
                 value={searchInput}
                 maxLength={100}
                 onChange={(e) => setSearchInput(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''))}
-                className="w-full text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden bg-transparent border-none p-0"
+                className="w-full text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden bg-transparent border-none p-0"
               />
               {searchInput && (
                 <button type="button" onClick={handleClearSearch} className="text-slate-400 hover:text-slate-600 border-none bg-transparent cursor-pointer">
-                  <X size={16} />
+                  <X size={15} />
                 </button>
               )}
             </div>
           </form>
 
-          <SearchableSelect
-            options={[
-              { value: "", label: "All Status" },
-              { value: "available", label: "Available" },
-              { value: "active", label: "Active" },
-              { value: "expired", label: "Expired" }
-            ]}
-            value={statusFilter}
-            onChange={val => { setStatusFilter(val); setPage(1); }}
-            className="min-w-[170px]"
-          />
+          <div className="flex items-center gap-2 shrink-0">
+            {statusFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('');
+                  setPage(1);
+                }}
+                className="h-9 px-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer inline-flex items-center gap-1.5 capitalize shrink-0"
+              >
+                <span>{statusFilter}</span>
+                <X size={13} />
+              </button>
+            )}
+            <ViewModeSwitcher viewMode={viewMode} onChange={handleViewModeChange} />
+            <button
+              type="button"
+              onClick={exportLicensesCsv}
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer shrink-0"
+            >
+              <Download size={14} className="text-slate-500" />
+              Export CSV
+            </button>
+          </div>
         </div>
 
         {/* Mobile Filter & Search Bar */}
@@ -486,44 +652,58 @@ export default function LicensePage() {
           )}
         </div>
 
-        <p className="text-xs text-slate-500 mb-2.5 sm:mb-3">Showing <strong>{licenses.length}</strong> of {total} licenses</p>
-
         {/* License Table & Mobile Cards */}
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-12 text-slate-500 text-sm">
-            <KeyRound className="animate-pulse text-emerald-500 mb-2" size={32} />
-            Loading licenses...
-          </div>
+          viewMode === 'cards' ? <CardGridSkeleton cards={limit || 8} /> : <LicenseListSkeleton rows={limit || 10} />
         ) : licenses.length === 0 ? (
-          <div className="text-center py-10 sm:py-15 px-5 text-slate-400 flex flex-col items-center justify-center">
+          <div className="text-center py-12 sm:py-16 px-5 text-slate-400 flex flex-col items-center justify-center">
             <KeyRound size={44} className="mb-2.5 opacity-40" />
-            <p className="text-sm">No software licenses found</p>
+            <p className="text-sm font-semibold text-slate-700">No software licenses found</p>
+            {(search || statusFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setSearchInput('');
+                  setStatusFilter('');
+                  setPage(1);
+                }}
+                className="mt-3 px-3.5 py-1.5 rounded-lg bg-[#0d9488] hover:bg-[#0f766e] text-white text-xs font-semibold cursor-pointer border-0 transition-colors"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
         ) : (
           <>
             {/* Desktop Table View */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            {viewMode === 'table' && (
+            <div className="hidden md:flex flex-col flex-1 overflow-x-auto -mx-3.5 sm:-mx-4">
+              <table className={`w-full text-left border-collapse ${licenses.length >= 8 ? 'flex-1 h-full' : ''}`}>
                 <thead>
-                  <tr className="border-b border-slate-100 text-slate-400 text-xs font-semibold uppercase tracking-wider">
-                    <th className="py-3 px-4">{t('software')}</th>
-                    <th className="py-3 px-4">{t('licenseKey')}</th>
-                    <th className="py-3 px-4">Type</th>
-                    <th className="py-3 px-4">{t('assignedTo')}</th>
-                    <th className="py-3 px-4">{t('validUntil')}</th>
-                    <th className="py-3 px-4">{t('status')}</th>
-                    <th className="py-3 px-4 text-right">{t('actions')}</th>
+                  <tr className="border-y border-slate-100 bg-slate-50/60 text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
+                    <th className="py-2.5 pl-4 pr-4">{t('software')}</th>
+                    <th className="py-2.5 px-4">{t('licenseKey')}</th>
+                    <th className="py-2.5 px-4">Type</th>
+                    <th className="py-2.5 px-4">{t('assignedTo')}</th>
+                    <th className="py-2.5 px-4">{t('validUntil')}</th>
+                    <th className="py-2.5 px-4">{t('status')}</th>
+                    <th className="py-2.5 px-4 text-right">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {licenses.map((license) => (
-                    <tr key={license.id} className="text-slate-700 text-sm hover:bg-slate-50/50 transition-colors">
-                      <td className="py-3.5 px-4 font-semibold text-slate-900">{license.software_name}</td>
-                      <td className="py-3.5 px-4 font-mono text-xs text-slate-500">{license.license_key.substring(0, 12)}...</td>
-                      <td className="py-3.5 px-4">
+                    <tr
+                      key={license.id}
+                      onClick={() => setDrawerLicense(license)}
+                      className="text-slate-700 text-sm hover:bg-slate-50/70 transition-colors cursor-pointer"
+                    >
+                      <td className="py-2 px-4 font-semibold text-slate-900">{license.software_name}</td>
+                      <td className="py-2 px-4 font-mono text-xs text-slate-500">{license.license_key.substring(0, 12)}...</td>
+                      <td className="py-2 px-4">
                         <span className="capitalize font-semibold text-slate-600">{license.license_type || 'validity'}</span>
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-2 px-4">
                         {license.user ? (
                           <div className="flex items-center gap-1.5">
                             <User size={15} className="text-slate-400" />
@@ -534,7 +714,7 @@ export default function LicensePage() {
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 text-xs text-slate-600">
+                      <td className="py-2 px-4 text-xs text-slate-600">
                         {license.valid_until ? (
                           <div className="flex items-center gap-1">
                             <Calendar size={13} className="text-slate-400" />
@@ -544,67 +724,205 @@ export default function LicensePage() {
                           <span className="text-slate-400">Perpetual / Ongoing</span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-2 px-4">
                         <StatusBadge status={license.status} />
                       </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex justify-end gap-1.5 flex-wrap">
-                          <button
-                            onClick={() => openViewDetails(license)}
-                            className="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50 border-none bg-transparent cursor-pointer"
-                            title={t('view')}
-                          >
-                            <Eye size={16} />
-                          </button>
-                          {/* IT Admin / Admin: Submit renewal request for expired licenses */}
-                          {canSubmitRenew && license.status === 'expired' && (
-                            <button
-                              onClick={() => openRenewalModal(license)}
-                              className="p-2 text-blue-500 hover:text-blue-700 rounded-lg hover:bg-blue-50 border-none bg-transparent cursor-pointer"
-                              title="Submit Renewal Request"
-                            >
-                              <RefreshCw size={16} />
-                            </button>
-                          )}
-                          {/* Location Admin: Notify user if license is active (just renewed) */}
-                          {canNotify && license.status === 'active' && license.user && (
-                            <button
-                              onClick={() => handleNotifyUser(license.id, license.software_name)}
-                              className="p-2 text-emerald-500 hover:text-emerald-700 rounded-lg hover:bg-emerald-50 border-none bg-transparent cursor-pointer"
-                              title="Notify Assigned User"
-                            >
-                              <Bell size={16} />
-                            </button>
-                          )}
-                          {(canEdit || canDelete) && (
-                            <>
-                              {canEdit && (
-                                <button
-                                  onClick={() => openEdit(license)}
-                                  className="p-2 text-slate-400 hover:text-emerald-600 rounded-lg hover:bg-emerald-50 border-none bg-transparent cursor-pointer"
-                                  title={t('edit')}
-                                >
-                                  <Pencil size={16} />
-                                </button>
-                              )}
-                              {canDelete && (
-                                <button
-                                  onClick={() => handleDelete(license.id, license.software_name)}
-                                  className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 border-none bg-transparent cursor-pointer"
-                                  title={t('delete')}
-                                >
-                                  <Trash2 size={16} />
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
+                      <td className="py-2 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (openDesktopMenu?.license?.id === license.id) {
+                              setOpenDesktopMenu(null);
+                              return;
+                            }
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const openUp = rect.bottom + 210 > window.innerHeight;
+                            setOpenDesktopMenu({
+                              license,
+                              top: openUp ? undefined : rect.bottom + 4,
+                              bottom: openUp ? window.innerHeight - rect.top + 4 : undefined,
+                              right: window.innerWidth - rect.right,
+                            });
+                          }}
+                          aria-label="License actions"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent bg-transparent text-slate-400 transition hover:border-slate-200 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                        >
+                          <MoreVertical size={16} />
+                        </button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            )}
+
+            {/* Desktop Cards View */}
+            {viewMode === 'cards' && (
+              <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 py-1">
+                {licenses.map((license) => (
+                  <div
+                    key={license.id}
+                    onClick={() => setDrawerLicense(license)}
+                    className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/70">
+                        <KeyRound size={17} />
+                      </div>
+                      <StatusBadge status={license.status} />
+                    </div>
+                    <h4 className="mt-3 text-sm font-bold text-slate-900 group-hover:text-[#059669] truncate">
+                      {license.software_name}
+                    </h4>
+                    <p className="mt-1 font-mono text-[11px] text-slate-500 truncate">
+                      {license.license_key}
+                    </p>
+                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-[11px]">
+                      <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                        <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">Assigned</span>
+                        <span className="truncate block font-semibold text-slate-700">
+                          {license.user?.name || 'Unassigned'}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                        <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">Valid Until</span>
+                        <span className="truncate block font-semibold text-slate-700">
+                          {license.valid_until || 'Perpetual'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-[11px] font-semibold capitalize text-slate-500">
+                        {license.license_type || 'validity'}
+                      </span>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => openEdit(license)}
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                          aria-label="Edit license"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Desktop Split View */}
+            {viewMode === 'split' && (() => {
+              const activeLic = licenses.find((l) => l.id === splitSelectedId) || licenses[0];
+              return (
+                <div className="hidden md:grid grid-cols-12 divide-x divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden flex-1 min-h-[420px]">
+                  <div className="col-span-5 xl:col-span-4 h-full divide-y divide-slate-100 overflow-y-auto bg-white">
+                    {licenses.map((l) => {
+                      const isSelected = activeLic?.id === l.id;
+                      return (
+                        <button
+                          key={l.id}
+                          type="button"
+                          onClick={() => setSplitSelectedId(l.id)}
+                          className={`flex w-full items-center gap-3 px-4 py-3 text-left transition border-y-0 border-r-0 cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-50/70 border-l-[3px] border-l-[#059669]'
+                              : 'bg-white border-l-[3px] border-l-transparent hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/70">
+                            <KeyRound size={16} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-bold text-slate-900">{l.software_name}</span>
+                              <StatusBadge status={l.status} className="!text-[9.5px] !px-1.5 !py-0.5 shrink-0" />
+                            </div>
+                            <p className="truncate text-[11px] text-slate-500 font-mono mt-0.5">
+                              {l.user?.name || 'Unassigned'} • {l.valid_until || 'Perpetual'}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="col-span-7 xl:col-span-8 bg-slate-50/50 p-5 overflow-y-auto">
+                    {activeLic && (
+                      <div className="flex flex-col gap-4">
+                        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                          <div className="flex items-center gap-3.5">
+                            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200">
+                              <KeyRound size={22} />
+                            </div>
+                            <div>
+                              <h3 className="text-base font-bold text-slate-900">{activeLic.software_name}</h3>
+                              <div className="mt-1 flex items-center gap-2">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-semibold capitalize bg-slate-100 text-slate-700">
+                                  {activeLic.license_type || 'validity'}
+                                </span>
+                                <StatusBadge status={activeLic.status} />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => openEdit(activeLic)}
+                                className="rounded-xl bg-[#0B1730] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                              >
+                                Edit License
+                              </button>
+                            )}
+                            {canSubmitRenew && activeLic.status === 'expired' && (
+                              <button
+                                type="button"
+                                onClick={() => openRenewalModal(activeLic)}
+                                className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                              >
+                                Renew
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">License Key</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(activeLic.license_key);
+                                  showToast('License key copied', 'success');
+                                }}
+                                className="text-[11px] font-semibold text-[#059669] hover:underline border-none bg-transparent cursor-pointer"
+                              >
+                                Copy
+                              </button>
+                            </div>
+                            <p className="mt-1 text-xs font-mono font-semibold text-slate-800 truncate">{activeLic.license_key}</p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Assigned To</span>
+                            <p className="mt-1 text-xs font-semibold text-slate-800">{activeLic.user?.name || 'Unassigned'}</p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Valid Until</span>
+                            <p className="mt-1 text-xs font-semibold text-slate-800">{activeLic.valid_until || 'Perpetual / Ongoing'}</p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Seats</span>
+                            <p className="mt-1 text-xs font-semibold text-slate-800">{activeLic.seats || '—'}</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Mobile Compact Cards View */}
             <div className="block md:hidden space-y-2.5">
@@ -773,55 +1091,18 @@ export default function LicensePage() {
           </>
         )}
 
-        {/* Desktop Pagination Controls */}
-        {totalPages > 1 && (
-          <div className="hidden md:flex items-center justify-between mt-6 pt-6 border-t border-slate-100 text-sm text-slate-500">
-            <div>
-              Showing <span className="font-semibold text-slate-700">{(page - 1) * limit + 1}</span> to{' '}
-              <span className="font-semibold text-slate-700">{Math.min(page * limit, total)}</span> of{' '}
-              <span className="font-semibold text-slate-700">{total}</span> licenses
-            </div>
-            <div className="flex gap-2">
-              <button
-                className="px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 font-medium disabled:opacity-50 disabled:hover:bg-transparent cursor-pointer"
-                disabled={page === 1}
-                onClick={() => setPage(page - 1)}
-              >
-                Previous
-              </button>
-              <button
-                className="px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 font-medium disabled:opacity-50 disabled:hover:bg-transparent cursor-pointer"
-                disabled={page === totalPages}
-                onClick={() => setPage(page + 1)}
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Mobile Pagination Controls */}
-        {totalPages > 1 && (
-          <div className="flex md:hidden justify-between items-center mt-3 pt-3 border-t border-slate-200 text-xs">
-            <button
-              className="px-3 py-1.5 rounded-lg font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              onClick={() => setPage(p => Math.max(p - 1, 1))}
-              disabled={page === 1}
-            >
-              Previous
-            </button>
-            <span className="text-slate-500 font-medium">
-              Page {page} of {totalPages}
-            </span>
-            <button
-              className="px-3 py-1.5 rounded-lg font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              onClick={() => setPage(p => Math.min(p + 1, totalPages))}
-              disabled={page === totalPages}
-            >
-              Next
-            </button>
-          </div>
-        )}
+        {/* Pagination Controls */}
+        <PaginationBar
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          limit={limit}
+          onPageChange={setPage}
+          onLimitChange={(val) => { setLimit(val); setPage(1); }}
+          limitOptions={viewMode === 'cards' ? [4, 8, 12, 16] : [5, 10, 15, 20]}
+          itemLabel="licenses"
+          className="mt-auto"
+        />
       </div>
 
       {/* Mobile Filter Bottom Sheet */}
@@ -1243,6 +1524,249 @@ export default function LicensePage() {
           </div>
         </Modal>
       )}
-    </AppLayout>
+
+      {/* Desktop 3-Dot Action Menu Portal */}
+      {renderDesktopMenu?.license && typeof document !== 'undefined' && createPortal(
+        <div
+          className={`fixed inset-0 z-[500] ${desktopMenuVisible ? 'pointer-events-auto' : 'pointer-events-none'}`}
+          onClick={() => setOpenDesktopMenu(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              top: renderDesktopMenu.top !== undefined ? `${renderDesktopMenu.top}px` : undefined,
+              bottom: renderDesktopMenu.bottom !== undefined ? `${renderDesktopMenu.bottom}px` : undefined,
+              right: `${renderDesktopMenu.right}px`,
+            }}
+            className={`fixed z-[501] w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-left shadow-xl origin-top-right transform transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              desktopMenuVisible ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 -translate-y-1'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const target = renderDesktopMenu.license;
+                setOpenDesktopMenu(null);
+                setDrawerLicense(target);
+              }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 border-none bg-transparent cursor-pointer"
+            >
+              <Eye size={13} className="text-slate-400" />
+              View Details
+            </button>
+            {canSubmitRenew && renderDesktopMenu.license.status === 'expired' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = renderDesktopMenu.license;
+                  setOpenDesktopMenu(null);
+                  openRenewalModal(target);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-blue-600 hover:bg-blue-50 border-none bg-transparent cursor-pointer"
+              >
+                <RefreshCw size={13} className="text-blue-500" />
+                Submit Renewal
+              </button>
+            )}
+            {canNotify && renderDesktopMenu.license.status === 'active' && renderDesktopMenu.license.user && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = renderDesktopMenu.license;
+                  setOpenDesktopMenu(null);
+                  handleNotifyUser(target.id, target.software_name);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50 border-none bg-transparent cursor-pointer"
+              >
+                <Bell size={13} className="text-emerald-500" />
+                Notify User
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = renderDesktopMenu.license;
+                  setOpenDesktopMenu(null);
+                  openEdit(target);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 border-none bg-transparent cursor-pointer"
+              >
+                <Pencil size={13} className="text-slate-400" />
+                Edit License
+              </button>
+            )}
+            {canDelete && (
+              <>
+                <div className="my-1 border-t border-slate-100" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDesktopMenu.license;
+                    setOpenDesktopMenu(null);
+                    handleDelete(target.id, target.software_name);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50 border-none bg-transparent cursor-pointer"
+                >
+                  <Trash2 size={13} className="text-rose-500" />
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Slide-Over License Details Drawer */}
+      {renderDrawerLicense && typeof document !== 'undefined' && createPortal(
+        <div className={`fixed inset-0 z-[500] flex justify-end ${drawerVisible ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+          <div
+            onClick={() => setDrawerLicense(null)}
+            className={`fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] transition-opacity duration-[380ms] ease-out ${
+              drawerVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          <aside
+            className={`relative z-10 flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transform transition-transform duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              drawerVisible ? 'translate-x-0' : 'translate-x-full'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <h3 className="text-sm font-bold text-slate-900">License Details</h3>
+              <button
+                type="button"
+                onClick={() => setDrawerLicense(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 border-none bg-transparent cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6">
+              <div className="flex items-center gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200/80">
+                  <KeyRound size={22} />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="truncate text-lg font-bold text-slate-900">{renderDrawerLicense.software_name}</h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded text-xs font-semibold capitalize bg-slate-100 text-slate-700">
+                      {renderDrawerLicense.license_type || 'validity'}
+                    </span>
+                    <StatusBadge status={renderDrawerLicense.status} />
+                  </div>
+                </div>
+              </div>
+
+              {/* License Key & Details Card */}
+              <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">License Key</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(renderDrawerLicense.license_key);
+                      showToast('License key copied', 'success');
+                    }}
+                    className="flex items-center gap-1.5 font-mono font-semibold text-slate-800 hover:text-emerald-600 border-none bg-transparent p-0 cursor-pointer max-w-[230px]"
+                  >
+                    <span className="truncate">{renderDrawerLicense.license_key}</span>
+                    <Copy size={12} className="shrink-0 text-slate-400" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Assigned To</span>
+                  <span className="font-semibold text-slate-800">
+                    {renderDrawerLicense.user ? renderDrawerLicense.user.name : 'Unassigned'}
+                  </span>
+                </div>
+                {renderDrawerLicense.user?.email && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Assignee Email</span>
+                    <span className="font-medium text-slate-700 truncate max-w-[220px]">{renderDrawerLicense.user.email}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Valid Until</span>
+                  <span className="font-semibold text-slate-800">
+                    {renderDrawerLicense.valid_until || 'Perpetual / Ongoing'}
+                  </span>
+                </div>
+                {renderDrawerLicense.seats && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Seats</span>
+                    <span className="font-semibold text-slate-800">{renderDrawerLicense.seats}</span>
+                  </div>
+                )}
+                {renderDrawerLicense.notes && (
+                  <div className="pt-2 border-t border-slate-200/70">
+                    <span className="block text-slate-500 mb-1">Notes</span>
+                    <p className="text-slate-700 leading-relaxed">{renderDrawerLicense.notes}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Footer Quick Actions */}
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-6 py-4">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerLicense;
+                    setDrawerLicense(null);
+                    openEdit(target);
+                  }}
+                  className="flex-1 rounded-xl bg-[#0B1730] px-3 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                >
+                  Edit License
+                </button>
+              )}
+              {canSubmitRenew && renderDrawerLicense.status === 'expired' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerLicense;
+                    setDrawerLicense(null);
+                    openRenewalModal(target);
+                  }}
+                  className="flex-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                >
+                  Submit Renewal
+                </button>
+              )}
+              {canNotify && renderDrawerLicense.status === 'active' && renderDrawerLicense.user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerLicense;
+                    setDrawerLicense(null);
+                    handleNotifyUser(target.id, target.software_name);
+                  }}
+                  className="w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                >
+                  Notify Assigned User
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerLicense;
+                    setDrawerLicense(null);
+                    handleDelete(target.id, target.software_name);
+                  }}
+                  className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 cursor-pointer"
+                >
+                  Delete License
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>,
+        document.body
+      )}
+    </>
   );
 }

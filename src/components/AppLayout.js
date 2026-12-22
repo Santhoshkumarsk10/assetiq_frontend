@@ -5,6 +5,8 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
 import TopBar from '@/components/TopBar';
+import PageLoader from '@/components/PageLoader';
+import SessionIdleModal from '@/components/SessionIdleModal';
 import { lockScroll, unlockScroll } from '@/lib/scrollLock';
 
 const routePermissions = {
@@ -65,9 +67,16 @@ export default function AppLayout({ children }) {
 
     checkOverlays();
 
-    const observer = new MutationObserver(() => {
-      checkOverlays();
-    });
+    let rafId = null;
+    const scheduleCheck = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        checkOverlays();
+      });
+    };
+
+    const observer = new MutationObserver(scheduleCheck);
 
     observer.observe(document.body, {
       childList: true,
@@ -77,6 +86,7 @@ export default function AppLayout({ children }) {
     });
 
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       observer.disconnect();
       if (isLockedByObserver) {
         unlockScroll();
@@ -163,13 +173,29 @@ export default function AppLayout({ children }) {
       if (window.innerWidth < 1024) {
         setSidebarOpen(false);
       } else {
-        setSidebarOpen(true);
+        try {
+          setSidebarOpen(localStorage.getItem('assetcare_sb_rail') !== '1');
+        } catch (e) {
+          setSidebarOpen(true);
+        }
       }
     };
     handleResize();
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  const handleToggleSidebar = () => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+        try {
+          localStorage.setItem('assetcare_sb_rail', next ? '0' : '1');
+        } catch (e) { /* silent */ }
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!loading) {
@@ -193,31 +219,27 @@ export default function AppLayout({ children }) {
   }, [loading, isAuthenticated, user, pathname, router]);
 
   if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-screen text-slate-400 gap-3 text-sm">
-        <div className="w-8 h-8 border-3 border-slate-200 border-t-emerald-500 rounded-full animate-spin" />
-        <span>Loading...</span>
-      </div>
-    );
+    return <PageLoader fullScreen label="Loading..." />;
   }
 
   if (!isAuthenticated) return null;
 
   return (
-    <div className={`flex min-h-screen ${isAuxinzio ? 'bg-[#f4f6fb]' : isDark ? 'bg-[#0F1115]' : 'bg-slate-50'}`}>
-      <Sidebar isOpen={sidebarOpen} toggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
+    <div className={`flex min-h-screen ${isAuxinzio ? 'bg-[#f3f6fb]' : isDark ? 'bg-[#0F1115]' : 'bg-slate-50'}`}>
+      <Sidebar isOpen={sidebarOpen} toggleSidebar={handleToggleSidebar} setSidebarOpen={setSidebarOpen} />
       {sidebarOpen && (
         <div 
-          className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs z-[95] lg:hidden"
+          className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs z-[95] lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
-      <TopBar isOpen={sidebarOpen} toggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
-      <main className={`flex-1 pt-[60px] max-w-full overflow-x-hidden transition-all duration-300 ${
-        sidebarOpen ? 'ml-0 lg:ml-[220px]' : 'ml-0 lg:ml-[80px]'
+      <TopBar isOpen={sidebarOpen} toggleSidebar={handleToggleSidebar} />
+      <main className={`flex-1 pt-[68px] max-w-full overflow-x-hidden transition-all duration-300 ease-[cubic-bezier(.4,0,.2,1)] ${
+        sidebarOpen ? 'ml-0 lg:ml-[268px]' : 'ml-0 lg:ml-[78px]'
       }`}>
-        <div className="p-3 sm:p-4 md:p-8 max-w-full">{children}</div>
+        <div key={pathname} className="px-4 py-2.5 sm:px-6 sm:py-3 lg:px-8 lg:py-3 max-w-full min-h-[calc(100vh-68px)] flex flex-col animate-page-enter">{children}</div>
       </main>
+      <SessionIdleModal />
     </div>
   );
 }

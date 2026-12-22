@@ -1,8 +1,8 @@
 "use client";
 import { useState, useEffect, useCallback, Suspense, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import AppLayout from "@/components/AppLayout";
 import SearchableSelect from "@/components/SearchableSelect";
+import PaginationBar from "@/components/PaginationBar";
 import ExportDropdown from "@/components/ExportDropdown";
 import DateRangePicker from "@/components/DateRangePicker";
 import { useAuth } from "@/context/AuthContext";
@@ -26,6 +26,7 @@ import {
   CheckCircle,
   Zap,
   AlertTriangle,
+  Archive,
   Search,
   Filter,
   Download,
@@ -394,6 +395,7 @@ function InventoryReportPageInner() {
   const availableAssetsCount = summary?.availableAssetsCount ?? assets.filter((a) => a.status === "available").length;
   const allocatedAssetsCount = summary?.allocatedAssetsCount ?? assets.filter((a) => a.status === "allocated").length;
   const maintenanceAssetsCount = summary?.maintenanceAssetsCount ?? assets.filter((a) => a.status === "maintenance").length;
+  const retiredAssetsCount = summary?.retiredAssetsCount ?? assets.filter((a) => a.status === "retired").length;
 
   const typeBreakdownData = summary?.typeBreakdownData || [];
 
@@ -401,11 +403,12 @@ function InventoryReportPageInner() {
     { name: "Available", value: availableAssetsCount },
     { name: "Allocated", value: allocatedAssetsCount },
     { name: "Maintenance", value: maintenanceAssetsCount },
+    { name: "Retired", value: retiredAssetsCount },
   ].filter((item) => item.value > 0);
 
   return (
-    <AppLayout>
-      <div className="mx-auto space-y-4 sm:space-y-6 mb-6 pt-3 sm:pt-5">
+    <>
+      <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-100 shadow-xs">
           <div>
@@ -417,22 +420,22 @@ function InventoryReportPageInner() {
             </p>
           </div>
           <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <button
-              onClick={loadData}
-              className="p-2 sm:p-2.5 rounded-xl border border-slate-200 text-slate-650 hover:bg-slate-50 transition-colors cursor-pointer bg-white"
-              title="Refresh Data"
-            >
-              <RefreshCw size={16} className={`sm:w-[18px] sm:h-[18px] ${loading ? "animate-spin" : ""}`} />
-            </button>
             <ExportDropdown onExport={handleExport} disabled={loading} />
           </div>
         </div>
 
         {/* Metrics Grid */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-          <div className="p-3 sm:p-5 border border-slate-100 bg-slate-50/50 rounded-2xl flex items-center gap-2.5 sm:gap-4 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-slate-200/50 rounded-xl flex items-center justify-center text-slate-600 shrink-0">
-              <Package size={20} className="sm:w-[22px] sm:h-[22px]" />
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+          <div
+            onClick={() => setSelectedStatus("")}
+            className={`p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
+              selectedStatus === ""
+                ? "border-slate-300 bg-slate-100/80 ring-2 ring-slate-200/80 shadow-xs"
+                : "border-slate-100 bg-slate-50/50 hover:border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-slate-200/60 rounded-xl flex items-center justify-center text-slate-600 shrink-0">
+              <Package size={20} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-lg sm:text-2xl font-bold text-slate-800 truncate font-mono">{totalAssetsCount}</div>
@@ -440,9 +443,16 @@ function InventoryReportPageInner() {
             </div>
           </div>
 
-          <div className="p-3 sm:p-5 border border-emerald-100 bg-emerald-50/30 rounded-2xl flex items-center gap-2.5 sm:gap-4 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center shrink-0">
-              <Zap size={20} className="sm:w-[22px] sm:h-[22px]" />
+          <div
+            onClick={() => setSelectedStatus(selectedStatus === "available" ? "" : "available")}
+            className={`p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
+              selectedStatus === "available"
+                ? "border-emerald-300 bg-emerald-50/70 ring-2 ring-emerald-200/80 shadow-xs"
+                : "border-emerald-100 bg-emerald-50/30 hover:border-emerald-200 hover:bg-emerald-50/50"
+            }`}
+          >
+            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center shrink-0">
+              <Zap size={20} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-lg sm:text-2xl font-bold text-emerald-700 truncate font-mono">{availableAssetsCount}</div>
@@ -450,9 +460,16 @@ function InventoryReportPageInner() {
             </div>
           </div>
 
-          <div className="p-3 sm:p-5 border border-blue-100 bg-blue-50/30 rounded-2xl flex items-center gap-2.5 sm:gap-4 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
-              <CheckCircle size={20} className="sm:w-[22px] sm:h-[22px]" />
+          <div
+            onClick={() => setSelectedStatus(selectedStatus === "allocated" ? "" : "allocated")}
+            className={`p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
+              selectedStatus === "allocated"
+                ? "border-blue-300 bg-blue-50/70 ring-2 ring-blue-200/80 shadow-xs"
+                : "border-blue-100 bg-blue-50/30 hover:border-blue-200 hover:bg-blue-50/50"
+            }`}
+          >
+            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
+              <CheckCircle size={20} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-lg sm:text-2xl font-bold text-blue-700 truncate font-mono">{allocatedAssetsCount}</div>
@@ -460,13 +477,37 @@ function InventoryReportPageInner() {
             </div>
           </div>
 
-          <div className="p-3 sm:p-5 border border-amber-100 bg-amber-50/30 rounded-2xl flex items-center gap-2.5 sm:gap-4 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center shrink-0">
-              <AlertTriangle size={20} className="sm:w-[22px] sm:h-[22px]" />
+          <div
+            onClick={() => setSelectedStatus(selectedStatus === "maintenance" ? "" : "maintenance")}
+            className={`p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
+              selectedStatus === "maintenance"
+                ? "border-amber-300 bg-amber-50/70 ring-2 ring-amber-200/80 shadow-xs"
+                : "border-amber-100 bg-amber-50/30 hover:border-amber-200 hover:bg-amber-50/50"
+            }`}
+          >
+            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center shrink-0">
+              <AlertTriangle size={20} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-lg sm:text-2xl font-bold text-amber-700 truncate font-mono">{maintenanceAssetsCount}</div>
               <div className="text-[10px] sm:text-xs text-amber-600 font-medium truncate">Under Maintenance</div>
+            </div>
+          </div>
+
+          <div
+            onClick={() => setSelectedStatus(selectedStatus === "retired" ? "" : "retired")}
+            className={`col-span-2 sm:col-span-1 p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
+              selectedStatus === "retired"
+                ? "border-rose-300 bg-rose-50/70 ring-2 ring-rose-200/80 shadow-xs"
+                : "border-rose-100 bg-rose-50/30 hover:border-rose-200 hover:bg-rose-50/50"
+            }`}
+          >
+            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-rose-100 text-rose-600 rounded-xl flex items-center justify-center shrink-0">
+              <Archive size={20} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-lg sm:text-2xl font-bold text-rose-700 truncate font-mono">{retiredAssetsCount}</div>
+              <div className="text-[10px] sm:text-xs text-rose-600 font-medium truncate">Retired Assets</div>
             </div>
           </div>
         </div>
@@ -608,18 +649,6 @@ function InventoryReportPageInner() {
               ]}
               value={selectedType}
               onChange={(val) => setSelectedType(val)}
-              className="w-[130px]"
-            />
-            <SearchableSelect
-              options={[
-                { value: "", label: "All Status" },
-                { value: "available", label: "Available" },
-                { value: "allocated", label: "Allocated" },
-                { value: "maintenance", label: "Maintenance" },
-                { value: "retired", label: "Retired" },
-              ]}
-              value={selectedStatus}
-              onChange={(val) => setSelectedStatus(val)}
               className="w-[130px]"
             />
             <DateRangePicker
@@ -863,13 +892,19 @@ function InventoryReportPageInner() {
             )}
           </div>
 
-          <TablePagination
-            currentPage={page}
-            totalItems={totalItems}
+          <PaginationBar
+            page={page}
+            totalPages={Math.max(1, Math.ceil(totalItems / limit))}
+            total={totalItems}
             limit={limit}
             onPageChange={setPage}
-            onLimitChange={setLimit}
-            currentItemsCount={assets.length}
+            onLimitChange={(val) => {
+              setLimit(val);
+              setPage(1);
+            }}
+            itemLabel="assets"
+            limitOptions={[5, 10, 15, 20]}
+            className="px-4 pb-3"
           />
         </div>
       </div>
@@ -995,7 +1030,7 @@ function InventoryReportPageInner() {
           </div>
         </div>
       )}
-    </AppLayout>
+    </>
   );
 }
 

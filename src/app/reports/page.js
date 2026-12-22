@@ -2,12 +2,12 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import AppLayout from "@/components/AppLayout";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { dashboardApi, auditApi, locationApi, reportApi } from "@/lib/api";
 import SearchableSelect from "@/components/SearchableSelect";
 import DateRangePicker from "@/components/DateRangePicker";
+import SmoothDialog from "@/components/SmoothDialog";
 import {
   BarChart,
   Bar,
@@ -426,30 +426,34 @@ export default function ReportsDashboard() {
   };
 
   return (
-    <AppLayout>
-      <div className="mx-auto space-y-6 mb-6">
+    <>
+      <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
         {/* Welcome Banner */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-xs">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs">
           <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-800 leading-snug">
+            <h1 className="text-lg sm:text-xl font-extrabold text-slate-800 leading-snug">
               Welcome back, <span className="text-emerald-600">{user?.name || "Admin"}</span>!
             </h1>
-            <p className="text-slate-500 text-sm mt-1">
+            <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
               Manage your hardware, software, and audit reports efficiently.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <Link
               href="/reports/custom-builder"
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold transition-all shadow-sm flex items-center gap-2"
+              className="group inline-flex items-center justify-center h-9 px-2.5 hover:px-3.5 bg-[#0B1730] hover:bg-[#17284d] text-white rounded-xl text-xs font-semibold transition-all duration-300 ease-out shadow-xs shrink-0 whitespace-nowrap overflow-hidden"
+              aria-label="Custom Builder"
             >
-              <Plus size={16} /> Custom Builder
+              <Plus size={17} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
+              <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[160px] group-hover:opacity-100 group-hover:ml-1.5">
+                Custom Builder
+              </span>
             </Link>
             <Link
               href="/reports/schedules"
-              className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-sm font-semibold transition-all shadow-sm flex items-center gap-2"
+              className="h-9 px-3.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition-all shadow-2xs flex items-center gap-1.5"
             >
-              <Clock size={16} /> View Schedules
+              <Clock size={14} /> View Schedules
             </Link>
           </div>
         </div>
@@ -468,13 +472,17 @@ export default function ReportsDashboard() {
         )}
 
         {/* Standard Reports Grid */}
-        <div className="space-y-6">
-          <div>
-            <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2 mb-4">
-              <Sliders size={18} className="text-emerald-600" /> Standard Reports
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs flex-1 flex flex-col">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
+              <Sliders size={16} className="text-emerald-600" /> Standard &amp; Custom Reports
             </h2>
+            <span className="text-xs font-medium text-slate-400">
+              {standardReports.length + 2} report modules
+            </span>
+          </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-4.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 flex-1 content-start">
               {/* Render report cards */}
               {standardReports.map((report) => {
                 const Icon = report.icon;
@@ -590,21 +598,25 @@ export default function ReportsDashboard() {
                     href="/reports/schedules"
                     className="w-full py-1.5 px-3 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold text-center flex items-center justify-center gap-1.5 transition-all shadow-2xs hover:shadow-xs active:scale-[0.99]"
                   >
-                    → View Schedules →
+                    <Clock size={13} /> View Schedules
                   </Link>
                 </div>
               </div>
             </div>
-          </div>
         </div>
       </div>
 
       {/* MODALS */}
 
       {/* 1. Generate Report Modal */}
-      {activeModal === "generate" && selectedReport && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-[1000] p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 max-w-lg w-full p-6 shadow-xl relative animate-in fade-in zoom-in duration-200">
+      <SmoothDialog
+        isOpen={activeModal === "generate" && Boolean(selectedReport)}
+        onClose={() => setActiveModal(null)}
+        maxWidth="max-w-lg"
+        className="p-6"
+      >
+        {selectedReport && (
+          <>
             <button
               onClick={() => setActiveModal(null)}
               className="absolute right-4 top-4 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-50 transition-colors"
@@ -667,14 +679,19 @@ export default function ReportsDashboard() {
                 <Play size={14} fill="white" /> Run Report
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SmoothDialog>
 
       {/* 2. Send via Email Modal */}
-      {activeModal === "send" && selectedReport && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-[1000] p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 max-w-md w-full p-6 shadow-xl relative animate-in fade-in zoom-in duration-200">
+      <SmoothDialog
+        isOpen={activeModal === "send" && Boolean(selectedReport)}
+        onClose={() => setActiveModal(null)}
+        maxWidth="max-w-md"
+        className="p-6"
+      >
+        {selectedReport && (
+          <>
             <button
               onClick={() => setActiveModal(null)}
               className="absolute right-4 top-4 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-50 transition-colors"
@@ -756,14 +773,19 @@ export default function ReportsDashboard() {
                 )}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SmoothDialog>
 
       {/* 3. Schedule Report Modal */}
-      {activeModal === "schedule" && selectedReport && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-[1000] p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 max-w-md w-full p-6 shadow-xl relative animate-in fade-in zoom-in duration-200">
+      <SmoothDialog
+        isOpen={activeModal === "schedule" && Boolean(selectedReport)}
+        onClose={() => setActiveModal(null)}
+        maxWidth="max-w-md"
+        className="p-6"
+      >
+        {selectedReport && (
+          <>
             <button
               onClick={() => setActiveModal(null)}
               className="absolute right-4 top-4 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-50 transition-colors"
@@ -921,10 +943,10 @@ export default function ReportsDashboard() {
                 <CheckCircle size={14} /> Save Schedule
               </button>
             </div>
-          </div>
-        </div>
-      )}
-    </AppLayout>
+          </>
+        )}
+      </SmoothDialog>
+    </>
   );
 }
 
