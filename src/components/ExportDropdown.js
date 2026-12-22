@@ -22,11 +22,11 @@ export default function ExportDropdown({ onExport, disabled = false }) {
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold flex items-center gap-2 cursor-pointer transition-all shadow-sm disabled:opacity-50 border-none"
+        className="h-9 px-3.5 bg-[#0B1730] hover:bg-[#17284d] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all shadow-xs disabled:opacity-50 border-none shrink-0"
       >
-        <Download size={16} />
+        <Download size={14} />
         Export
-        <ChevronDown size={14} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown size={13} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 
       {isOpen && (

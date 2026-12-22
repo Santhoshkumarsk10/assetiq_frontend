@@ -5,12 +5,13 @@ import Modal from '@/components/Modal';
 import PaginationBar from '@/components/PaginationBar';
 import SmoothTabs from '@/components/SmoothTabs';
 import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import KpiStatCard from '@/components/KpiStatCard';
 import { AssetsListSkeleton, CardGridSkeleton, TableSkeleton } from '@/components/ListSkeleton';
 import StatusBadge from '@/components/StatusBadge';
 import SearchableSelect from '@/components/SearchableSelect';
 import { assetApi } from '@/lib/api';
 import { socket } from '@/lib/socket';
-import { Search, Plus, Eye, Pencil, Trash2, Package, Upload, UserPlus, UserMinus, X, SlidersHorizontal, RotateCcw, MoreVertical, Download, Copy } from 'lucide-react';
+import { Search, Plus, Eye, Pencil, Trash2, Package, Upload, UserPlus, UserMinus, UserCheck, CheckCircle, Wrench, X, SlidersHorizontal, RotateCcw, MoreVertical, Download, Copy } from 'lucide-react';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useAuth } from '@/context/AuthContext';
@@ -72,30 +73,42 @@ export default function AssetsPage() {
     return () => clearTimeout(closeTimer);
   }, [drawerAsset]);
 
-  const exportAssetsCsv = () => {
-    const rows = [
-      ['Asset Tag', 'Name', 'Brand', 'Category', 'Location', 'Allocated To', 'Status'],
-      ...assets.map((a) => [
-        a.asset_tag || '',
-        a.name || '',
-        a.brand || '',
-        a.type || '',
-        a.location?.name || '',
-        a.allocated_user_name || 'Unassigned',
-        a.status || '',
-      ]),
-    ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'assetcare_assets.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast('Exported assetcare_assets.csv', 'success');
+  const exportAssetsCsv = async () => {
+    try {
+      const data = await assetApi.list({
+        paginate: false,
+        search: search || undefined,
+        type: typeFilter || undefined,
+        location_id: locationFilter || undefined,
+        status: statusFilter || undefined,
+      });
+      const exportList = data.assets || assets;
+      const rows = [
+        ['Asset Tag', 'Name', 'Brand', 'Category', 'Location', 'Allocated To', 'Status'],
+        ...exportList.map((a) => [
+          a.asset_tag || '',
+          a.name || '',
+          a.brand || '',
+          a.type || '',
+          a.location?.name || '',
+          a.allocated_user_name || 'Unassigned',
+          a.status || '',
+        ]),
+      ];
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'assetcare_assets.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${exportList.length} assets to assetcare_assets.csv`, 'success');
+    } catch {
+      showToast('Failed to export assets CSV', 'error');
+    }
   };
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
@@ -546,72 +559,61 @@ export default function AssetsPage() {
 
   return (
     <>
-      {/* 4-Card KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+      {/* Option 5: Active Deep Navy KPI Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3">
         {[
           {
-            label: 'Total Assets',
+            label: t('totalAssets'),
             value: assetStats?.totalAssets ?? (total || assets.length),
             sub: `${locations.length} locations`,
+            rightText: '100%',
             statusVal: '',
-            color: 'blue',
+            tone: 'slate',
             icon: Package,
           },
           {
-            label: 'Available',
+            label: t('available'),
             value: assetStats?.availableAssets ?? assets.filter((a) => a.status === 'available').length,
             sub: 'Ready to assign',
             statusVal: 'available',
-            color: 'emerald',
-            icon: Upload,
+            tone: 'emerald',
+            icon: CheckCircle,
           },
           {
-            label: 'In Use',
+            label: t('inUse'),
             value: assetStats?.allocatedAssets ?? assets.filter((a) => a.status === 'allocated').length,
             sub: 'Allocated',
             statusVal: 'allocated',
-            color: 'violet',
-            icon: UserPlus,
+            tone: 'violet',
+            icon: UserCheck,
           },
           {
-            label: 'Under Repair',
+            label: t('underRepair'),
             value: assetStats?.maintenanceAssets ?? assets.filter((a) => a.status === 'maintenance').length,
             sub: 'Maintenance',
             statusVal: 'maintenance',
-            color: 'amber',
-            icon: RotateCcw,
+            tone: 'amber',
+            icon: Wrench,
           },
         ].map((kpi) => {
-          const Icon = kpi.icon;
-          const isActive = statusFilter === kpi.statusVal && activeTab === 'inventory';
+          const totalRef = assetStats?.totalAssets ?? (total || assets.length);
+          const pct = kpi.rightText || `${totalRef > 0 ? Math.round((Number(kpi.value || 0) / totalRef) * 100) : 0}%`;
           return (
-            <button
+            <KpiStatCard
               key={kpi.label}
-              type="button"
+              label={kpi.label}
+              value={Number(kpi.value || 0).toLocaleString()}
+              sub={kpi.sub}
+              rightText={pct}
+              icon={kpi.icon}
+              tone={kpi.tone}
+              active={statusFilter === kpi.statusVal && activeTab === 'inventory'}
               onClick={() => {
                 setActiveTab('inventory');
                 setStatusFilter((prev) => (prev === kpi.statusVal ? '' : kpi.statusVal));
                 setPage(1);
               }}
-              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-                isActive
-                  ? 'border-emerald-400 ring-1 ring-emerald-100'
-                  : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">{kpi.label}</p>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
-                    {Number(kpi.value || 0).toLocaleString()}
-                  </p>
-                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">{kpi.sub}</span>
-                </div>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-600 transition group-hover:bg-[#0B1730] group-hover:text-white shrink-0">
-                <Icon size={18} strokeWidth={2.2} />
-              </div>
-            </button>
+            />
           );
         })}
       </div>

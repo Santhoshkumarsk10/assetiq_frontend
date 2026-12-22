@@ -3,6 +3,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Modal from '@/components/Modal';
 import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import PaginationBar from '@/components/PaginationBar';
+import KpiStatCard from '@/components/KpiStatCard';
 import { LocationsListSkeleton, CardGridSkeleton } from '@/components/ListSkeleton';
 import SearchableSelect from '@/components/SearchableSelect';
 import LocationSticker from '@/components/LocationSticker';
@@ -11,12 +13,14 @@ import { Search, Plus, Pencil, Trash2, MapPin, X, Globe, Phone, Upload, Image as
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { getLocationSticker, PRESET_STICKERS } from '@/lib/locationStickers';
 
 export default function LocationsPage() {
   const { showToast } = useToast();
   const { confirm } = useConfirm();
   const { user } = useAuth();
+  const { t } = useLanguage();
   const permissions = user?.permissions || [];
   const canAdd = permissions.includes('location.add');
   const canEdit = permissions.includes('location.edit');
@@ -52,28 +56,38 @@ export default function LocationsPage() {
     return () => clearTimeout(closeTimer);
   }, [drawerLoc]);
 
-  const exportLocationsCsv = () => {
-    const rows = [
-      ['ID', 'Name', 'Country Code', 'Address', 'Status'],
-      ...locations.map((l) => [
-        l.id,
-        l.name || '',
-        l.country_code || '',
-        l.address || '',
-        l.is_active !== false && l.status !== 'inactive' ? 'Active' : 'Inactive',
-      ]),
-    ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'assetcare_locations.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast('Exported assetcare_locations.csv', 'success');
+  const exportLocationsCsv = async () => {
+    try {
+      const data = await locationApi.list({
+        paginate: false,
+        search: search || undefined,
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+      });
+      const exportList = data.locations || locations;
+      const rows = [
+        ['ID', 'Name', 'Country Code', 'Address', 'Status'],
+        ...exportList.map((l) => [
+          l.id,
+          l.name || '',
+          l.country_code || '',
+          l.address || '',
+          l.is_active !== false && l.status !== 'inactive' ? 'Active' : 'Inactive',
+        ]),
+      ];
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'assetcare_locations.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${exportList.length} locations to assetcare_locations.csv`, 'success');
+    } catch {
+      showToast('Failed to export locations CSV', 'error');
+    }
   };
 
   // Pagination states
@@ -95,7 +109,13 @@ export default function LocationsPage() {
 
   const loadLocations = useCallback(async () => {
     try {
-      const data = await locationApi.list({ page, limit, search, paginate: true });
+      const data = await locationApi.list({
+        page,
+        limit,
+        search,
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        paginate: true,
+      });
       setLocations(data.locations || []);
       if (data.stats) setLocationStats(data.stats);
       if (data.pagination) {
@@ -106,7 +126,7 @@ export default function LocationsPage() {
       console.error(e);
     }
     setLoading(false);
-  }, [page, limit, search]);
+  }, [page, limit, search, statusFilter]);
 
   // Fetch suggestions based on searchInput
   useEffect(() => {
@@ -149,15 +169,11 @@ export default function LocationsPage() {
     return () => clearTimeout(timer);
   }, [loadLocations]);
 
-  const filtered = locations.filter((loc) => {
-    const isActive = loc.is_active !== false && loc.status !== 'inactive';
-    if (statusFilter === 'active') return isActive;
-    if (statusFilter === 'inactive') return !isActive;
-    return true;
-  });
+  // Backend-filtered locations
+  const filtered = locations;
 
-  const activeOfficesCount = locations.filter((loc) => loc.is_active !== false && loc.status !== 'inactive').length;
-  const uniqueCodesCount = new Set(locations.map((l) => l.country_code).filter(Boolean)).size;
+  const activeOfficesCount = locationStats?.activeOffices ?? locationStats?.totalLocations ?? total;
+  const uniqueCodesCount = locationStats?.uniqueCodes ?? new Set(locations.map((l) => l.country_code).filter(Boolean)).size;
 
   const openAdd = () => {
     setEditingLoc(null);
@@ -249,67 +265,44 @@ export default function LocationsPage() {
 
   return (
     <>
-      {/* Summary KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <button
-          type="button"
-          onClick={() => setStatusFilter('all')}
-          className={`group flex items-center justify-between rounded-xl border bg-white p-3.5 sm:p-4 text-left shadow-xs transition-all cursor-pointer ${
-            statusFilter === 'all' ? 'border-teal-400 ring-1 ring-teal-500/20' : 'border-slate-200/90 hover:border-slate-300'
-          }`}
-        >
-          <div>
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Total Locations</p>
-            <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900">{locationStats?.totalLocations ?? total}</p>
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition group-hover:bg-[#0e1a4a] group-hover:text-white">
-            <MapPin size={18} />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === 'active' ? 'all' : 'active')}
-          className={`group flex items-center justify-between rounded-xl border bg-white p-3.5 sm:p-4 text-left shadow-xs transition-all cursor-pointer ${
-            statusFilter === 'active' ? 'border-emerald-400 ring-1 ring-emerald-500/20' : 'border-slate-200/90 hover:border-emerald-300'
-          }`}
-        >
-          <div>
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Active Offices</p>
-            <p className="mt-1 text-xl sm:text-2xl font-bold text-emerald-600">{activeOfficesCount}</p>
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 transition group-hover:bg-emerald-600 group-hover:text-white">
-            <CheckCircle2 size={18} />
-          </div>
-        </button>
-
-        <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-xs">
-          <div>
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Regions / Codes</p>
-            <p className="mt-1 text-xl sm:text-2xl font-bold text-slate-900">{uniqueCodesCount}</p>
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-            <Globe size={18} />
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === 'inactive' ? 'all' : 'inactive')}
-          className={`group flex items-center justify-between rounded-xl border bg-white p-3.5 sm:p-4 text-left shadow-xs transition-all cursor-pointer ${
-            statusFilter === 'inactive' ? 'border-amber-400 ring-1 ring-amber-500/20' : 'border-slate-200/90 hover:border-amber-300'
-          }`}
-        >
-          <div>
-            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">Inactive</p>
-            <p className="mt-1 text-xl sm:text-2xl font-bold text-amber-600">
-              {locations.filter((l) => l.is_active === false || l.status === 'inactive').length}
-            </p>
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 transition group-hover:bg-amber-500 group-hover:text-white">
-            <X size={18} />
-          </div>
-        </button>
+      {/* Option 5: Active Deep Navy KPI Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-4">
+        <KpiStatCard
+          label={t('totalLocations') || 'Total Locations'}
+          value={locationStats?.totalLocations ?? total}
+          sub="Registered sites"
+          rightText="100%"
+          icon={MapPin}
+          tone="slate"
+          active={statusFilter === 'all'}
+          onClick={() => { setStatusFilter('all'); setPage(1); }}
+        />
+        <KpiStatCard
+          label={t('activeOffices') || 'Active Offices'}
+          value={activeOfficesCount}
+          sub="Operational"
+          rightText={`${(locationStats?.totalLocations ?? total) > 0 ? Math.round((activeOfficesCount / (locationStats?.totalLocations ?? total)) * 100) : 0}%`}
+          icon={CheckCircle2}
+          tone="emerald"
+          active={statusFilter === 'active'}
+          onClick={() => { setStatusFilter(statusFilter === 'active' ? 'all' : 'active'); setPage(1); }}
+        />
+        <KpiStatCard
+          label={t('regionsCodes') || 'Regions / Codes'}
+          value={uniqueCodesCount}
+          sub="Unique prefixes"
+          icon={Globe}
+          tone="blue"
+        />
+        <KpiStatCard
+          label={t('inactive') || 'Inactive'}
+          value={locationStats?.inactiveOffices ?? 0}
+          sub="Disabled sites"
+          icon={X}
+          tone="amber"
+          active={statusFilter === 'inactive'}
+          onClick={() => { setStatusFilter(statusFilter === 'inactive' ? 'all' : 'inactive'); setPage(1); }}
+        />
       </div>
 
       {/* Main Container */}
@@ -387,21 +380,8 @@ export default function LocationsPage() {
               className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer shrink-0"
             >
               <Download size={14} className="text-slate-500" />
-              Export CSV
+              {t('exportCsv') || 'Export CSV'}
             </button>
-
-            <SearchableSelect
-              options={(viewMode === 'cards' ? [4, 8, 12, 16] : [5, 10, 15, 20]).map((n) => ({
-                value: n,
-                label: `${n} per page`,
-              }))}
-              value={limit}
-              onChange={(val) => {
-                setLimit(val);
-                setPage(1);
-              }}
-              className="w-[125px]"
-            />
 
             {canAdd && (
               <button
@@ -664,12 +644,12 @@ export default function LocationsPage() {
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                        <th className="py-3.5 pl-5 pr-4">Location</th>
-                        <th className="px-4 py-3.5">Dial Code</th>
-                        <th className="px-4 py-3.5">Address</th>
-                        <th className="px-4 py-3.5">Status</th>
-                        <th className="px-4 py-3.5">ID</th>
-                        <th className="py-3.5 pl-4 pr-5 text-right">Actions</th>
+                        <th className="py-3.5 pl-5 pr-4">{t('location')}</th>
+                        <th className="px-4 py-3.5">{t('dialCode')}</th>
+                        <th className="px-4 py-3.5">{t('address')}</th>
+                        <th className="px-4 py-3.5">{t('status')}</th>
+                        <th className="px-4 py-3.5">{t('id')}</th>
+                        <th className="py-3.5 pl-4 pr-5 text-right">{t('actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-[13px]">
@@ -930,69 +910,20 @@ export default function LocationsPage() {
           </>
         )}
 
-        {/* Pagination Controls */}
-        {totalPages > 1 && (
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs">
-            {/* Desktop Pagination */}
-            <div className="hidden sm:flex justify-between items-center gap-4">
-              <div className="text-xs text-slate-500 font-medium">
-                Showing <span className="font-semibold text-slate-700">{Math.min((page - 1) * limit + 1, total)}</span> to{' '}
-                <span className="font-semibold text-slate-700">{Math.min(page * limit, total)}</span> of{' '}
-                <span className="font-semibold text-slate-700">{total}</span> entries
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  onClick={() => setPage((p) => Math.max(p - 1, 1))}
-                  disabled={page === 1}
-                >
-                  Previous
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-                  <button
-                    key={p}
-                    className={
-                      page === p
-                        ? 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white cursor-pointer shadow-xs'
-                        : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer transition-colors'
-                    }
-                    onClick={() => setPage(p)}
-                  >
-                    {p}
-                  </button>
-                ))}
-                <button
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-                  disabled={page === totalPages}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-
-            {/* Mobile Pagination */}
-            <div className="flex sm:hidden justify-between items-center text-xs">
-              <button
-                className="px-3 py-1.5 rounded-lg font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                onClick={() => setPage((p) => Math.max(p - 1, 1))}
-                disabled={page === 1}
-              >
-                Previous
-              </button>
-              <span className="text-slate-500 font-medium">
-                Page {page} of {totalPages}
-              </span>
-              <button
-                className="px-3 py-1.5 rounded-lg font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-                disabled={page === totalPages}
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
+        <PaginationBar
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          limit={limit}
+          onPageChange={setPage}
+          onLimitChange={(val) => {
+            setLimit(val);
+            setPage(1);
+          }}
+          itemLabel="locations"
+          limitOptions={viewMode === 'cards' ? [4, 8, 12, 16] : [5, 10, 15, 20]}
+          className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs"
+        />
       </div>
 
       {/* Mobile Filter Bottom Sheet Modal */}

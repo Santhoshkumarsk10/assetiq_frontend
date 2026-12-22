@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, Suspense, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import SearchableSelect from "@/components/SearchableSelect";
 import PaginationBar from "@/components/PaginationBar";
+import KpiStatCard from "@/components/KpiStatCard";
 import ExportDropdown from "@/components/ExportDropdown";
 import DateRangePicker from "@/components/DateRangePicker";
 import { useLanguage } from "@/context/LanguageContext";
@@ -29,6 +30,8 @@ import {
   Zap,
   CheckCircle,
   AlertTriangle,
+  Clock,
+  ShieldCheck,
   X,
   SlidersHorizontal,
   ChevronDown,
@@ -439,178 +442,68 @@ function TicketsReportPageInner() {
   return (
     <>
       <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-100 shadow-xs">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              Tickets Support Reports
-            </h1>
-            <p className="text-slate-500 text-xs sm:text-sm mt-0.5 sm:mt-1">
-              Analyze support ticket priority logs, categories, and resolution timelines.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end sm:justify-start">
-            <ExportDropdown onExport={handleExport} disabled={loading} />
-          </div>
+
+        {/* Option 5: Active Deep Navy KPI Stats */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+          <KpiStatCard
+            label={t('totalTickets')}
+            value={totalTicketsCount.toLocaleString()}
+            sub="All records"
+            rightText="100%"
+            icon={Layers}
+            tone="slate"
+            active={ticketStatus === ""}
+            onClick={() => setTicketStatus("")}
+          />
+          <KpiStatCard
+            label={t('pending')}
+            value={pendingTicketsCount.toLocaleString()}
+            sub="Needs review"
+            rightText={`${totalTicketsCount > 0 ? Math.round((pendingTicketsCount / totalTicketsCount) * 100) : 0}%`}
+            icon={Clock}
+            tone="amber"
+            active={ticketStatus === "pending"}
+            onClick={() => setTicketStatus(ticketStatus === "pending" ? "" : "pending")}
+          />
+          <KpiStatCard
+            label={t('in_progress')}
+            value={progressTicketsCount.toLocaleString()}
+            sub="Active work"
+            rightText={`${totalTicketsCount > 0 ? Math.round((progressTicketsCount / totalTicketsCount) * 100) : 0}%`}
+            icon={Zap}
+            tone="blue"
+            active={ticketStatus === "in_progress"}
+            onClick={() => setTicketStatus(ticketStatus === "in_progress" ? "" : "in_progress")}
+          />
+          <KpiStatCard
+            label={t('resolved')}
+            value={resolvedTicketsCount.toLocaleString()}
+            sub="Ready to close"
+            rightText={`${totalTicketsCount > 0 ? Math.round((resolvedTicketsCount / totalTicketsCount) * 100) : 0}%`}
+            icon={CheckCircle}
+            tone="emerald"
+            active={ticketStatus === "resolved"}
+            onClick={() => setTicketStatus(ticketStatus === "resolved" ? "" : "resolved")}
+          />
+          <KpiStatCard
+            label={t('closed')}
+            value={closedTicketsCount.toLocaleString()}
+            sub="Completed"
+            rightText={`${totalTicketsCount > 0 ? Math.round((closedTicketsCount / totalTicketsCount) * 100) : 0}%`}
+            icon={ShieldCheck}
+            tone="slate"
+            active={ticketStatus === "closed"}
+            onClick={() => setTicketStatus(ticketStatus === "closed" ? "" : "closed")}
+            className="col-span-2 sm:col-span-1"
+          />
         </div>
 
-        {/* Statistics Overview: Single Container */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs p-2.5 sm:p-4">
-          <div className="grid grid-cols-5 divide-x divide-slate-100">
-            {/* Stat 1: Total Tickets */}
-            <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-0.5 sm:py-1 text-center sm:text-left min-w-0">
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-slate-100 text-slate-700 border border-slate-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <FileText size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Total</span>
-                <div className="text-xs sm:text-xl font-bold text-slate-900 tracking-tight leading-tight mt-0.5 font-mono">
-                  {totalTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat 2: Pending */}
-            <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-0.5 sm:py-1 text-center sm:text-left min-w-0">
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <AlertTriangle size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Pending</span>
-                <div className="text-xs sm:text-xl font-bold text-amber-700 tracking-tight leading-tight mt-0.5 font-mono">
-                  {pendingTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat 3: In Progress */}
-            <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-0.5 sm:py-1 text-center sm:text-left min-w-0">
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <Zap size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">In Progress</span>
-                <div className="text-xs sm:text-xl font-bold text-blue-700 tracking-tight leading-tight mt-0.5 font-mono">
-                  {progressTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat 4: Resolved */}
-            <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-0.5 sm:py-1 text-center sm:text-left min-w-0">
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <CheckCircle size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Resolved</span>
-                <div className="text-xs sm:text-xl font-bold text-emerald-700 tracking-tight leading-tight mt-0.5 font-mono">
-                  {resolvedTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat 5: Closed */}
-            <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-0.5 sm:py-1 text-center sm:text-left min-w-0">
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-slate-100 text-slate-500 border border-slate-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <CheckCircle size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Closed</span>
-                <div className="text-xs sm:text-xl font-bold text-slate-700 tracking-tight leading-tight mt-0.5 font-mono">
-                  {closedTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Charts */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-          {/* Priority Breakdown Bar Chart */}
-          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-3 sm:space-y-4 shadow-xs">
-            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Layers size={16} className="text-emerald-600" /> Tickets Priority Breakdown
-            </h3>
-            <div className="h-64 sm:h-72">
-              {ticketPriorityBreakdown.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-slate-400">No data available</div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={ticketPriorityBreakdown} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="name" fontSize={11} stroke="#94a3b8" tickLine={false} />
-                    <YAxis fontSize={11} stroke="#94a3b8" allowDecimals={false} tickLine={false} axisLine={false} />
-                    <Tooltip cursor={{ fill: "#f8fafc" }} />
-                    <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} maxBarSize={45}>
-                      {ticketPriorityBreakdown.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-
-          {/* Ticket Status Pie Chart */}
-          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-3 sm:space-y-4 shadow-xs">
-            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Filter size={16} className="text-emerald-600" /> Ticket Status Share
-            </h3>
-            <div className="h-64 sm:h-72 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6">
-              {ticketStatusBreakdown.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-slate-400">No data available</div>
-              ) : (
-                <>
-                  <div className="flex-1 h-44 sm:h-full w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={ticketStatusBreakdown}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={55}
-                          outerRadius={75}
-                          paddingAngle={3}
-                          dataKey="value"
-                        >
-                          {ticketStatusBreakdown.map((entry, index) => (
-                            <Cell
-                              key={`cell-${index}`}
-                              fill={STATUS_COLORS[entry.name.toLowerCase().replace(" ", "_")] || COLORS[index % COLORS.length]}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div className="flex flex-wrap sm:flex-col gap-2 sm:gap-2.5 shrink-0 justify-center">
-                    {ticketStatusBreakdown.map((entry, idx) => (
-                      <div key={idx} className="flex items-center gap-2 text-xs">
-                        <span
-                          className="w-3 h-3 rounded-md shrink-0"
-                          style={{
-                            backgroundColor: STATUS_COLORS[entry.name.toLowerCase().replace(" ", "_")] || COLORS[idx % COLORS.length],
-                          }}
-                        />
-                        <span className="font-semibold text-slate-600">{entry.name}:</span>
-                        <span className="font-extrabold text-slate-800">{entry.value}</span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Desktop Filter Toolbar */}
-        <div className="hidden md:flex flex-col gap-3 bg-white border border-slate-100 p-4 rounded-2xl shadow-xs">
+        {/* Desktop Filter Toolbar (Right below Stats) */}
+        <div className="hidden md:flex flex-col gap-3 bg-white border border-slate-100 p-3.5 rounded-2xl shadow-xs">
           <div className="flex items-center gap-2.5 flex-wrap">
             {/* Search Input */}
             <div className="flex-1 min-w-[200px] relative">
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl h-9 px-3 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
                 <Search size={16} className="text-slate-400 shrink-0" />
                 <input
                   type="text"
@@ -675,23 +568,6 @@ function TicketsReportPageInner() {
               />
             </div>
 
-            {/* Status */}
-            <div className="w-[130px] shrink-0">
-              <SearchableSelect
-                options={[
-                  { value: "", label: "All Status" },
-                  { value: "pending", label: "Pending" },
-                  { value: "in_progress", label: "In Progress" },
-                  { value: "resolved", label: "Resolved" },
-                  { value: "closed", label: "Closed" },
-                  { value: "cancelled", label: "Cancelled" }
-                ]}
-                value={ticketStatus}
-                onChange={val => setTicketStatus(val)}
-                className="w-full"
-              />
-            </div>
-
             {/* Location */}
             <div className="w-[150px] shrink-0">
               <SearchableSelect
@@ -718,12 +594,14 @@ function TicketsReportPageInner() {
               />
             </div>
 
+            <ExportDropdown onExport={handleExport} disabled={loading} />
+
             {/* Clear Button */}
             {activeFilterCount > 0 && (
               <button
                 type="button"
                 onClick={resetFilters}
-                className="px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer shrink-0"
+                className="h-9 px-3 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer shrink-0"
                 title="Reset all filters"
               >
                 Clear
@@ -736,7 +614,7 @@ function TicketsReportPageInner() {
         <div className="block md:hidden">
           <div className="flex items-center gap-2">
             <div className="flex-1 relative">
-              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 shadow-2xs transition-all">
+              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl h-9 px-3 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 shadow-2xs transition-all">
                 <Search size={16} className="text-slate-400 shrink-0" />
                 <input
                   type="text"
@@ -772,7 +650,7 @@ function TicketsReportPageInner() {
             <button
               type="button"
               onClick={() => setShowFilterSheet(true)}
-              className={`relative inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border transition-all cursor-pointer shrink-0 text-xs font-semibold ${
+              className={`relative inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border transition-all cursor-pointer shrink-0 text-xs font-semibold ${
                 activeFilterCount > 0
                   ? "bg-emerald-50 border-emerald-300 text-emerald-700 shadow-xs"
                   : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs"
@@ -855,6 +733,91 @@ function TicketsReportPageInner() {
               </button>
             </div>
           )}
+        </div>
+
+        {/* Charts (Compact & Properly Proportioned) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+          {/* Priority Breakdown Bar Chart */}
+          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-3 shadow-xs">
+            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Layers size={16} className="text-emerald-600" /> Tickets Priority Breakdown
+            </h3>
+            <div className="h-48 sm:h-52">
+              {ticketPriorityBreakdown.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-400">No data available</div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={ticketPriorityBreakdown} margin={{ top: 10, right: 12, left: -22, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <XAxis dataKey="name" fontSize={11} stroke="#94a3b8" tickLine={false} axisLine={{ stroke: '#e2e8f0' }} />
+                    <YAxis fontSize={11} stroke="#94a3b8" allowDecimals={false} tickLine={false} axisLine={false} />
+                    <Tooltip cursor={{ fill: "#f8fafc" }} contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }} />
+                    <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} maxBarSize={38}>
+                      {ticketPriorityBreakdown.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          {/* Ticket Status Pie Chart */}
+          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-3 shadow-xs">
+            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Filter size={16} className="text-emerald-600" /> Ticket Status Share
+            </h3>
+            <div className="h-48 sm:h-52 flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6">
+              {ticketStatusBreakdown.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-400">No data available</div>
+              ) : (
+                <>
+                  <div className="relative flex-1 h-40 sm:h-full w-full max-w-[220px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={ticketStatusBreakdown}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={48}
+                          outerRadius={72}
+                          paddingAngle={3}
+                          dataKey="value"
+                        >
+                          {ticketStatusBreakdown.map((entry, index) => (
+                            <Cell
+                              key={`cell-${index}`}
+                              fill={STATUS_COLORS[entry.name.toLowerCase().replace(" ", "_")] || COLORS[index % COLORS.length]}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="text-lg font-bold font-mono text-slate-800 leading-none">{totalTicketsCount}</span>
+                      <span className="text-[10px] font-medium text-slate-400 mt-0.5">Total</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap sm:flex-col gap-2 shrink-0 justify-center">
+                    {ticketStatusBreakdown.map((entry, idx) => (
+                      <div key={idx} className="flex items-center gap-2 text-xs">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: STATUS_COLORS[entry.name.toLowerCase().replace(" ", "_")] || COLORS[idx % COLORS.length],
+                          }}
+                        />
+                        <span className="font-medium text-slate-600">{entry.name}:</span>
+                        <span className="font-bold font-mono text-slate-800">{entry.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Data Table & Mobile Cards */}

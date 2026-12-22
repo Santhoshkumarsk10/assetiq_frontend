@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import Modal from '@/components/Modal';
 import ViewModeSwitcher from '@/components/ViewModeSwitcher';
 import PaginationBar from '@/components/PaginationBar';
+import KpiStatCard from '@/components/KpiStatCard';
 import { TicketsListSkeleton, CardGridSkeleton } from '@/components/ListSkeleton';
 import StatusBadge from '@/components/StatusBadge';
 import SearchableSelect from '@/components/SearchableSelect';
@@ -32,19 +33,9 @@ import {
   ChevronDown,
   Download,
   MoreVertical,
+  Clock,
+  ShieldCheck,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Cell,
-  PieChart,
-  Pie,
-} from "recharts";
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useAuth } from '@/context/AuthContext';
@@ -291,31 +282,43 @@ export default function TicketsPage() {
     }
   };
 
-  const exportTicketsCsv = () => {
-    const rows = [
-      ['Ticket ID', 'Subject', 'Category', 'Priority', 'Status', 'Raised By', 'Assignee', 'Created'],
-      ...tickets.map((tkt) => [
-        tkt.ticket_no || '',
-        tkt.title || '',
-        getCategoryLabel(tkt.category) || '',
-        tkt.priority || '',
-        tkt.status || '',
-        tkt.reporter?.name || '',
-        tkt.assignee?.name || 'Unassigned',
-        new Date(tkt.createdAt || tkt.created_at).toLocaleDateString(),
-      ]),
-    ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'assetcare_tickets.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast('Exported assetcare_tickets.csv', 'success');
+  const exportTicketsCsv = async () => {
+    try {
+      const data = await ticketApi.list({
+        paginate: false,
+        search: search || undefined,
+        status: statusFilter || undefined,
+        priority: priorityFilter || undefined,
+        category: categoryFilter || undefined,
+      });
+      const exportList = data.tickets || tickets;
+      const rows = [
+        ['Ticket ID', 'Subject', 'Category', 'Priority', 'Status', 'Raised By', 'Assignee', 'Created'],
+        ...exportList.map((tkt) => [
+          tkt.ticket_no || '',
+          tkt.title || '',
+          getCategoryLabel(tkt.category) || '',
+          tkt.priority || '',
+          tkt.status || '',
+          tkt.reporter?.name || '',
+          tkt.assignee?.name || 'Unassigned',
+          new Date(tkt.createdAt || tkt.created_at).toLocaleDateString(),
+        ]),
+      ];
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'assetcare_tickets.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${exportList.length} tickets to assetcare_tickets.csv`, 'success');
+    } catch {
+      showToast('Failed to export tickets CSV', 'error');
+    }
   };
 
   // Modals
@@ -714,211 +717,63 @@ export default function TicketsPage() {
   const resolvedTicketsCount = summary?.resolvedTicketsCount ?? 0;
   const closedTicketsCount = summary?.closedTicketsCount ?? 0;
 
-  const PRIORITY_LABELS = {
-    low: "LOW",
-    medium: "MEDIUM",
-    high: "HIGH",
-    critical: "CRITICAL"
-  };
-  const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"];
-  const STATUS_COLORS = {
-    pending: "#f59e0b",
-    in_progress: "#3b82f6",
-    resolved: "#10b981",
-    closed: "#64748b",
-    cancelled: "#ef4444"
-  };
-
-  const priorityRawMap = summary?.ticketPriorityMap || {};
-  const ticketPriorityBreakdown = Object.keys(priorityRawMap).map((key) => ({
-    name: PRIORITY_LABELS[key] || key?.toUpperCase() || "MEDIUM",
-    value: priorityRawMap[key],
-  }));
-
-  const ticketStatusBreakdown = [
-    { name: "Pending", value: pendingTicketsCount },
-    { name: "In Progress", value: progressTicketsCount },
-    { name: "Resolved", value: resolvedTicketsCount },
-    { name: "Closed", value: closedTicketsCount },
-    { name: "Cancelled", value: summary?.cancelledTicketsCount || 0 }
-  ].filter(item => item.value > 0);
-
   return (
     <>
       <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
 
-        {/* Compact Single-Container Statistics Overview */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs p-2 sm:p-3">
-          <div className="grid grid-cols-5 divide-x divide-slate-100">
-            {/* Stat 1: Total */}
-            <div
-              onClick={() => { setStatusFilter(""); setPage(1); }}
-              className={`flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-1 sm:py-1.5 text-center sm:text-left min-w-0 rounded-xl cursor-pointer transition-all ${
-                statusFilter === "" ? "bg-slate-100/90 ring-1 ring-slate-300" : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-slate-100 text-slate-700 border border-slate-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <FileText size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Total</span>
-                <div className="text-xs sm:text-xl font-bold text-slate-900 tracking-tight leading-tight mt-0.5 font-mono">
-                  {totalTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat 2: Pending */}
-            <div
-              onClick={() => { setStatusFilter("pending"); setPage(1); }}
-              className={`flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-1 sm:py-1.5 text-center sm:text-left min-w-0 rounded-xl cursor-pointer transition-all ${
-                statusFilter === "pending" ? "bg-amber-50 ring-1 ring-amber-300" : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <AlertTriangle size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Pending</span>
-                <div className="text-xs sm:text-xl font-bold text-amber-700 tracking-tight leading-tight mt-0.5 font-mono">
-                  {pendingTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat 3: In Progress */}
-            <div
-              onClick={() => { setStatusFilter("in_progress"); setPage(1); }}
-              className={`flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-1 sm:py-1.5 text-center sm:text-left min-w-0 rounded-xl cursor-pointer transition-all ${
-                statusFilter === "in_progress" ? "bg-blue-50 ring-1 ring-blue-300" : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <Zap size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Progress</span>
-                <div className="text-xs sm:text-xl font-bold text-blue-700 tracking-tight leading-tight mt-0.5 font-mono">
-                  {progressTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat 4: Resolved */}
-            <div
-              onClick={() => { setStatusFilter("resolved"); setPage(1); }}
-              className={`flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-1 sm:py-1.5 text-center sm:text-left min-w-0 rounded-xl cursor-pointer transition-all ${
-                statusFilter === "resolved" ? "bg-emerald-50 ring-1 ring-emerald-300" : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <CheckCircle size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Resolved</span>
-                <div className="text-xs sm:text-xl font-bold text-emerald-700 tracking-tight leading-tight mt-0.5 font-mono">
-                  {resolvedTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* Stat 5: Closed */}
-            <div
-              onClick={() => { setStatusFilter("closed"); setPage(1); }}
-              className={`flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 px-1 sm:px-3 py-1 sm:py-1.5 text-center sm:text-left min-w-0 rounded-xl cursor-pointer transition-all ${
-                statusFilter === "closed" ? "bg-slate-200 ring-1 ring-slate-400" : "hover:bg-slate-50"
-              }`}
-            >
-              <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-slate-200 text-slate-600 border border-slate-300/70 flex items-center justify-center shrink-0 shadow-2xs">
-                <CheckCircle size={15} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="block text-[9px] sm:text-xs font-medium text-slate-500 truncate">Closed</span>
-                <div className="text-xs sm:text-xl font-bold text-slate-700 tracking-tight leading-tight mt-0.5 font-mono">
-                  {closedTicketsCount.toLocaleString()}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Charts */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-3 sm:space-y-4 shadow-xs">
-            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Layers size={16} className="text-emerald-600" /> Tickets Priority Breakdown
-            </h3>
-            <div className="h-64 sm:h-72">
-              {ticketPriorityBreakdown.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-slate-400 font-bold">No data available</div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={ticketPriorityBreakdown} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="name" fontSize={11} stroke="#94a3b8" tickLine={false} />
-                    <YAxis fontSize={11} stroke="#94a3b8" allowDecimals={false} tickLine={false} axisLine={false} />
-                    <Tooltip cursor={{ fill: "#f8fafc" }} />
-                    <Bar dataKey="value" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={45}>
-                      {ticketPriorityBreakdown.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-
-          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-3 sm:space-y-4 shadow-xs">
-            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Filter size={16} className="text-emerald-600" /> Ticket Status Share
-            </h3>
-            <div className="h-64 sm:h-72 flex flex-col sm:flex-row items-center justify-center gap-4">
-              {ticketStatusBreakdown.length === 0 ? (
-                <div className="text-xs text-slate-400 font-bold">No data available</div>
-              ) : (
-                <>
-                  <div className="flex-1 h-44 sm:h-full w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={ticketStatusBreakdown}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={55}
-                          outerRadius={75}
-                          paddingAngle={3}
-                          dataKey="value"
-                        >
-                          {ticketStatusBreakdown.map((entry, index) => (
-                            <Cell
-                              key={`cell-${index}`}
-                              fill={STATUS_COLORS[entry.name.toLowerCase().replace(" ", "_")] || COLORS[index % COLORS.length]}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div className="flex flex-wrap sm:flex-col gap-2 sm:gap-2.5 shrink-0 justify-center">
-                    {ticketStatusBreakdown.map((entry, idx) => (
-                      <div key={idx} className="flex items-center gap-2 text-xs">
-                        <span
-                          className="w-3 h-3 rounded-md shrink-0"
-                          style={{
-                            backgroundColor: STATUS_COLORS[entry.name.toLowerCase().replace(" ", "_")] || COLORS[idx % COLORS.length],
-                          }}
-                        />
-                        <span className="font-semibold text-slate-600">{entry.name}:</span>
-                        <span className="font-extrabold text-slate-800">{entry.value}</span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
+        {/* Option 5: Active Deep Navy KPI Stats */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+          <KpiStatCard
+            label={t('totalTickets')}
+            value={totalTicketsCount.toLocaleString()}
+            sub="All records"
+            rightText="100%"
+            icon={Layers}
+            tone="slate"
+            active={statusFilter === ""}
+            onClick={() => { setStatusFilter(""); setPage(1); }}
+          />
+          <KpiStatCard
+            label={t('pending')}
+            value={pendingTicketsCount.toLocaleString()}
+            sub="Needs review"
+            rightText={`${totalTicketsCount > 0 ? Math.round((pendingTicketsCount / totalTicketsCount) * 100) : 0}%`}
+            icon={Clock}
+            tone="amber"
+            active={statusFilter === "pending"}
+            onClick={() => { setStatusFilter(statusFilter === "pending" ? "" : "pending"); setPage(1); }}
+          />
+          <KpiStatCard
+            label={t('in_progress')}
+            value={progressTicketsCount.toLocaleString()}
+            sub="Active work"
+            rightText={`${totalTicketsCount > 0 ? Math.round((progressTicketsCount / totalTicketsCount) * 100) : 0}%`}
+            icon={Zap}
+            tone="blue"
+            active={statusFilter === "in_progress"}
+            onClick={() => { setStatusFilter(statusFilter === "in_progress" ? "" : "in_progress"); setPage(1); }}
+          />
+          <KpiStatCard
+            label={t('resolved')}
+            value={resolvedTicketsCount.toLocaleString()}
+            sub="Ready to close"
+            rightText={`${totalTicketsCount > 0 ? Math.round((resolvedTicketsCount / totalTicketsCount) * 100) : 0}%`}
+            icon={CheckCircle}
+            tone="emerald"
+            active={statusFilter === "resolved"}
+            onClick={() => { setStatusFilter(statusFilter === "resolved" ? "" : "resolved"); setPage(1); }}
+          />
+          <KpiStatCard
+            label={t('closed')}
+            value={closedTicketsCount.toLocaleString()}
+            sub="Completed"
+            rightText={`${totalTicketsCount > 0 ? Math.round((closedTicketsCount / totalTicketsCount) * 100) : 0}%`}
+            icon={ShieldCheck}
+            tone="slate"
+            active={statusFilter === "closed"}
+            onClick={() => { setStatusFilter(statusFilter === "closed" ? "" : "closed"); setPage(1); }}
+            className="col-span-2 sm:col-span-1"
+          />
         </div>
 
         {/* Desktop Filter Toolbar */}

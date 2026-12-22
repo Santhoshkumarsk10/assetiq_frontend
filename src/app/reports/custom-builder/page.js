@@ -183,8 +183,8 @@ export default function CustomReportBuilder() {
 
   // Options list
   const [locations, setLocations] = useState([]);
-  const [fetchedData, setFetchedData] = useState([]);
   const [filteredData, setFilteredData] = useState([]);
+  const [previewPagination, setPreviewPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
 
   // Active source filters count for badge
   const activeFilterCount =
@@ -324,73 +324,67 @@ export default function CustomReportBuilder() {
     };
     setReportName(names[dataSource] || "Custom Report");
     // Clear preview list when switching data sources
-    setFetchedData([]);
     setFilteredData([]);
+    setPreviewPagination({ page: 1, limit: 10, total: 0, totalPages: 1 });
     setPreviewPage(1);
   }, [dataSource]);
 
-  // Load and Filter Data
-  const runReport = async () => {
+  const buildReportQueryParams = (pageNum = 1, limitNum = previewLimit, paginate = true) => ({
+    page: pageNum,
+    limit: limitNum,
+    paginate,
+    startDate: startDate || undefined,
+    endDate: endDate || undefined,
+    location_id: selectedLocation || undefined,
+    type: dataSource === "assets" && selectedType ? selectedType : undefined,
+    category: dataSource === "tickets" && selectedCategory ? selectedCategory : undefined,
+    priority: dataSource === "tickets" && selectedPriority ? selectedPriority : undefined,
+    status: dataSource !== "audit" && selectedStatus ? selectedStatus : undefined,
+    action: dataSource === "audit" && selectedStatus ? selectedStatus : undefined,
+  });
+
+  const fetchSourceReport = async (params) => {
+    if (dataSource === "assets") {
+      const res = await reportApi.inventory(params);
+      return { rows: res.assets || [], pagination: res.pagination };
+    }
+    if (dataSource === "tickets") {
+      const res = await reportApi.tickets(params);
+      return { rows: res.tickets || [], pagination: res.pagination };
+    }
+    if (dataSource === "licenses") {
+      const res = await reportApi.licenses(params);
+      return { rows: res.licenses || [], pagination: res.pagination };
+    }
+    if (dataSource === "allocations") {
+      const res = await reportApi.allocations(params);
+      return { rows: res.allocations || [], pagination: res.pagination };
+    }
+    if (dataSource === "audit") {
+      const res = await reportApi.auditLogs(params);
+      return { rows: res.logs || [], pagination: res.pagination };
+    }
+    return { rows: [], pagination: null };
+  };
+
+  // Load and Filter Data from Backend
+  const runReport = async (targetPage = 1, targetLimit = previewLimit, silent = false) => {
+    const pageNum = typeof targetPage === "number" ? targetPage : 1;
+    const limitNum = typeof targetLimit === "number" ? targetLimit : previewLimit;
     setLoading(true);
     try {
-      let data = [];
-      const queryParams = { page: 1, limit: 500 };
-
-      if (dataSource === "assets") {
-        const res = await reportApi.inventory(queryParams);
-        data = res.assets || [];
-      } else if (dataSource === "tickets") {
-        const res = await reportApi.tickets(queryParams);
-        data = res.tickets || [];
-      } else if (dataSource === "licenses") {
-        const res = await reportApi.licenses(queryParams);
-        data = res.licenses || [];
-      } else if (dataSource === "allocations") {
-        const res = await reportApi.allocations(queryParams);
-        data = res.allocations || [];
-      } else if (dataSource === "audit") {
-        const res = await reportApi.auditLogs(queryParams);
-        data = res.logs || [];
+      const { rows, pagination } = await fetchSourceReport(
+        buildReportQueryParams(pageNum, limitNum, true)
+      );
+      setFilteredData(rows);
+      setPreviewPagination(
+        pagination || { page: pageNum, limit: limitNum, total: rows.length, totalPages: 1 }
+      );
+      setPreviewPage(pageNum);
+      if (!silent) {
+        const totalFound = pagination?.total ?? rows.length;
+        showToast(`Loaded ${totalFound} matching entries.`);
       }
-
-      setFetchedData(data);
-
-      // Client-side Filtering
-      const filtered = data.filter((item) => {
-        // Date filters
-        if (startDate) {
-          const itemDate = new Date(item.created_at || item.updated_at);
-          if (itemDate < new Date(startDate)) return false;
-        }
-        if (endDate) {
-          const itemDate = new Date(item.created_at || item.updated_at);
-          if (itemDate > new Date(endDate + "T23:59:59")) return false;
-        }
-
-        // Dependent dropdown filters
-        if (dataSource === "assets") {
-          if (selectedLocation && item.location_id?.toString() !== selectedLocation) return false;
-          if (selectedType && item.type !== selectedType) return false;
-          if (selectedStatus && item.status !== selectedStatus) return false;
-        } else if (dataSource === "tickets") {
-          if (selectedLocation && item.reporter?.location_id?.toString() !== selectedLocation) return false;
-          if (selectedCategory && item.category !== selectedCategory) return false;
-          if (selectedPriority && item.priority !== selectedPriority) return false;
-          if (selectedStatus && item.status !== selectedStatus) return false;
-        } else if (dataSource === "licenses") {
-          if (selectedStatus && item.status !== selectedStatus) return false;
-        } else if (dataSource === "allocations") {
-          if (selectedStatus && item.status !== selectedStatus) return false;
-        } else if (dataSource === "audit") {
-          if (selectedStatus && !item.action?.includes(selectedStatus)) return false;
-        }
-
-        return true;
-      });
-
-      setFilteredData(filtered);
-      setPreviewPage(1);
-      showToast(`Loaded ${filtered.length} matching entries.`);
     } catch (e) {
       console.error(e);
       showToast("Error fetching report data.", "error");
@@ -409,7 +403,7 @@ export default function CustomReportBuilder() {
     setSelectedPriority("");
     setSelectedCategory("");
     setFilteredData([]);
-    setFetchedData([]);
+    setPreviewPagination({ page: 1, limit: previewLimit, total: 0, totalPages: 1 });
     setPreviewPage(1);
   };
 
@@ -418,8 +412,8 @@ export default function CustomReportBuilder() {
     selectedColumns[dataSource].includes(col.id)
   );
 
-  const getExportRows = () => {
-    return filteredData.map((row) =>
+  const getExportRows = (rows) => {
+    return rows.map((row) =>
       activeCols.map((col) => col.getVal(row))
     );
   };
@@ -431,8 +425,11 @@ export default function CustomReportBuilder() {
     }
     setLoading(true);
     try {
+      const { rows: allRows } = await fetchSourceReport(
+        buildReportQueryParams(1, 500, false)
+      );
       const headers = activeCols.map((c) => c.label);
-      const body = getExportRows();
+      const body = getExportRows(allRows);
 
       const payload = {
         reportType: "custom",
@@ -494,8 +491,11 @@ export default function CustomReportBuilder() {
     }
     setLoading(true);
     try {
+      const { rows: allRows } = await fetchSourceReport(
+        buildReportQueryParams(1, 500, false)
+      );
       const headers = activeCols.map((c) => c.label);
-      const body = getExportRows();
+      const body = getExportRows(allRows);
 
       const payload = {
         reportType: "custom",
@@ -586,11 +586,8 @@ export default function CustomReportBuilder() {
     }
   };
 
-  // Paginated Preview Data
-  const paginatedData = filteredData.slice(
-    (previewPage - 1) * previewLimit,
-    previewPage * previewLimit
-  );
+  // Backend-paginated Preview Data
+  const paginatedData = filteredData;
 
   return (
     <>
@@ -856,7 +853,7 @@ export default function CustomReportBuilder() {
           <div className="p-3.5 sm:p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/60">
             <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Report Results Preview</h3>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 text-slate-700">
-              {filteredData.length} Records Found
+              {previewPagination.total || filteredData.length} Records Found
             </span>
           </div>
 
@@ -962,13 +959,13 @@ export default function CustomReportBuilder() {
           {filteredData.length > 0 && (
             <PaginationBar
               page={previewPage}
-              totalPages={Math.max(1, Math.ceil(filteredData.length / previewLimit))}
-              total={filteredData.length}
+              totalPages={Math.max(1, previewPagination.totalPages || 1)}
+              total={previewPagination.total || filteredData.length}
               limit={previewLimit}
-              onPageChange={setPreviewPage}
+              onPageChange={(p) => runReport(p, previewLimit, true)}
               onLimitChange={(val) => {
                 setPreviewLimit(val);
-                setPreviewPage(1);
+                runReport(1, val, true);
               }}
               itemLabel="records"
               limitOptions={[5, 10, 15, 20]}

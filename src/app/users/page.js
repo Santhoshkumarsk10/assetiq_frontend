@@ -5,6 +5,7 @@ import Modal from "@/components/Modal";
 import PaginationBar from "@/components/PaginationBar";
 import SmoothTabs from "@/components/SmoothTabs";
 import ViewModeSwitcher from "@/components/ViewModeSwitcher";
+import KpiStatCard from "@/components/KpiStatCard";
 import { UsersListSkeleton, CardGridSkeleton, TableSkeleton } from "@/components/ListSkeleton";
 import StatusBadge from "@/components/StatusBadge";
 import SearchableSelect from "@/components/SearchableSelect";
@@ -179,34 +180,53 @@ export default function UsersPage() {
     }
   };
 
-  const exportUsersCsv = () => {
-    const rows = [
-      ["ID", "Name", "Email", "Phone", "Role", "Department", "Location", "Status", "MFA"],
-      ...filtered.map((u) => [
-        u.id,
-        u.name || "",
-        u.email || "",
-        u.phone || "",
-        u.role?.name || "User",
-        u.department || "",
-        u.location?.name || "",
-        u.status || "",
-        u.mfa_enabled ? (u.mfa_configured ? "Active" : "Pending") : "Disabled",
-      ]),
-    ];
-    const csv = rows
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
-      .join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "assetcare_users.csv";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast("Exported assetcare_users.csv", "success");
+  const exportUsersCsv = async () => {
+    try {
+      let backendStatus = undefined;
+      let mfaPending = undefined;
+      if (statusFilter === "Active") backendStatus = "active";
+      else if (statusFilter === "Resigned") backendStatus = "resigned";
+      else if (statusFilter === "MFA Pending") mfaPending = true;
+
+      const data = await userApi.list({
+        paginate: false,
+        search,
+        location_id: locationFilter || undefined,
+        role_id: roleFilter || undefined,
+        status: backendStatus,
+        mfa_pending: mfaPending,
+      });
+      const exportList = data.users || filtered;
+      const rows = [
+        ["ID", "Name", "Email", "Phone", "Role", "Department", "Location", "Status", "MFA"],
+        ...exportList.map((u) => [
+          u.id,
+          u.name || "",
+          u.email || "",
+          u.phone || "",
+          u.role?.name || "User",
+          u.department || "",
+          u.location?.name || "",
+          u.status || "",
+          u.mfa_enabled ? (u.mfa_configured ? "Active" : "Pending") : "Disabled",
+        ]),
+      ];
+      const csv = rows
+        .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+        .join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "assetcare_users.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${exportList.length} users to assetcare_users.csv`, "success");
+    } catch {
+      showToast("Failed to export users CSV", "error");
+    }
   };
 
   // Offboarding states
@@ -217,13 +237,16 @@ export default function UsersPage() {
   const loadOffboardQueue = useCallback(async () => {
     setLoadingOffboard(true);
     try {
-      const data = await userApi.offboardList();
+      const data = await userApi.offboardList({
+        search: search || undefined,
+        location_id: locationFilter || undefined,
+      });
       setOffboardQueue(data.queue || []);
     } catch (e) {
       showToast(e.data?.error || "Failed to load offboarding queue", "error");
     }
     setLoadingOffboard(false);
-  }, [showToast]);
+  }, [showToast, search, locationFilter]);
 
   const handleVerifyReturn = async (allocationId) => {
     try {
@@ -664,132 +687,65 @@ export default function UsersPage() {
 
   return (
     <>
-      {/* Stats Strip: Balanced 4-Card KPI Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
-        {/* KPI 1: Total Users */}
-        <button
-          type="button"
+      {/* Option 5: Active Deep Navy KPI Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3">
+        <KpiStatCard
+          label={t('totalUsers')}
+          value={totalUsersCount.toLocaleString()}
+          sub={`${locations.length} locations`}
+          rightText="100%"
+          icon={UsersIcon}
+          tone="blue"
+          active={activeTab === "users" && statusFilter === "All" && !roleFilter}
           onClick={() => {
             setActiveTab("users");
             setStatusFilter("All");
             setRoleFilter("");
             setPage(1);
           }}
-          className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-            activeTab === "users" && statusFilter === "All" && !roleFilter
-              ? "border-blue-300 ring-1 ring-blue-100"
-              : "border-slate-200/90 hover:border-blue-300 hover:shadow-sm"
-          }`}
-        >
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Total Users</p>
-            <div className="mt-1 flex items-baseline gap-2">
-              <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
-                {totalUsersCount.toLocaleString()}
-              </p>
-              <span className="hidden sm:inline text-[11px] font-medium text-slate-400">
-                {locations.length} locations
-              </span>
-            </div>
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 transition group-hover:bg-blue-600 group-hover:text-white shrink-0">
-            <UsersIcon size={19} strokeWidth={2.2} />
-          </div>
-        </button>
-
-        {/* KPI 2: Active Users */}
-        <button
-          type="button"
+        />
+        <KpiStatCard
+          label={t('activeUsers')}
+          value={activeCount.toLocaleString()}
+          sub="Operational"
+          rightText={`${totalUsersCount > 0 ? Math.round((activeCount / totalUsersCount) * 100) : 0}%`}
+          icon={UserCheck}
+          tone="emerald"
+          active={activeTab === "users" && statusFilter === "Active"}
           onClick={() => {
             setActiveTab("users");
             setStatusFilter((prev) => (prev === "Active" ? "All" : "Active"));
             setPage(1);
           }}
-          className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-            activeTab === "users" && statusFilter === "Active"
-              ? "border-emerald-400 ring-1 ring-emerald-100"
-              : "border-slate-200/90 hover:border-emerald-300 hover:shadow-sm"
-          }`}
-        >
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Active Users</p>
-            <div className="mt-1 flex items-baseline gap-2">
-              <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
-                {activeCount.toLocaleString()}
-              </p>
-              <span className="hidden sm:inline text-[11px] font-semibold text-emerald-600 font-mono">
-                {totalUsersCount > 0 ? Math.round((activeCount / totalUsersCount) * 100) : 0}%
-              </span>
-            </div>
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 transition group-hover:bg-emerald-600 group-hover:text-white shrink-0">
-            <UserCheck size={19} strokeWidth={2.2} />
-          </div>
-        </button>
-
-        {/* KPI 3: MFA Protected with Progress Bar */}
-        <button
-          type="button"
+        />
+        <KpiStatCard
+          label={t('mfaProtected')}
+          value={mfaProtectedCount.toLocaleString()}
+          sub="2FA enrolled"
+          rightText={`${mfaPct}%`}
+          icon={ShieldCheck}
+          tone="violet"
+          active={activeTab === "users" && statusFilter === "MFA Pending"}
           onClick={() => {
             setActiveTab("users");
             setStatusFilter((prev) => (prev === "MFA Pending" ? "All" : "MFA Pending"));
             setPage(1);
           }}
-          className={`group flex flex-col justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-            activeTab === "users" && statusFilter === "MFA Pending"
-              ? "border-violet-400 ring-1 ring-violet-100"
-              : "border-slate-200/90 hover:border-violet-300 hover:shadow-sm"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">MFA Protected</p>
-              <div className="mt-1 flex items-baseline gap-2">
-                <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
-                  {mfaProtectedCount.toLocaleString()}
-                </p>
-                <span className="text-[11px] font-semibold text-violet-600 font-mono">{mfaPct}%</span>
-              </div>
-            </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600 transition group-hover:bg-violet-600 group-hover:text-white shrink-0">
-              <ShieldCheck size={18} strokeWidth={2.2} />
-            </div>
-          </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-violet-500 to-emerald-500 transition-all duration-300"
-              style={{ width: `${mfaPct}%` }}
-            />
-          </div>
-        </button>
-
-        {/* KPI 4: Resigned */}
-        <button
-          type="button"
+        />
+        <KpiStatCard
+          label={t('resigned')}
+          value={resignedCount.toLocaleString()}
+          sub="Offboarding queue"
+          rightText={`${totalUsersCount > 0 ? Math.round((resignedCount / totalUsersCount) * 100) : 0}%`}
+          icon={ShieldAlert}
+          tone="amber"
+          active={activeTab === "users" && statusFilter === "Resigned"}
           onClick={() => {
             setActiveTab("users");
             setStatusFilter((prev) => (prev === "Resigned" ? "All" : "Resigned"));
             setPage(1);
           }}
-          className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-            activeTab === "users" && statusFilter === "Resigned"
-              ? "border-amber-400 ring-1 ring-amber-100"
-              : "border-slate-200/90 hover:border-amber-300 hover:shadow-sm"
-          }`}
-        >
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Resigned</p>
-            <div className="mt-1 flex items-baseline gap-2">
-              <p className="text-xl sm:text-2xl font-bold leading-none text-amber-600 font-mono">
-                {resignedCount.toLocaleString()}
-              </p>
-              <span className="hidden sm:inline text-[11px] font-medium text-amber-600/80">Filter resigned</span>
-            </div>
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 transition group-hover:bg-amber-500 group-hover:text-white shrink-0">
-            <ShieldAlert size={19} strokeWidth={2.2} />
-          </div>
-        </button>
+        />
       </div>
 
       {/* Floating Bulk Action Bar */}
@@ -1143,11 +1099,11 @@ export default function UsersPage() {
                             />
                           </th>
                         )}
-                        <th className="px-3 py-2">User & Contact</th>
-                        <th className="px-3 py-2">Department / Location</th>
-                        <th className="px-3 py-2">Status</th>
-                        <th className="px-3 py-2">MFA Security</th>
-                        <th className="px-3 py-2 text-right">Actions</th>
+                        <th className="px-3 py-2">{t('userContact')}</th>
+                        <th className="px-3 py-2">{t('departmentLocation')}</th>
+                        <th className="px-3 py-2">{t('status')}</th>
+                        <th className="px-3 py-2">{t('mfaSecurity')}</th>
+                        <th className="px-3 py-2 text-right">{t('actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1849,11 +1805,11 @@ export default function UsersPage() {
                       <table className="w-full border-collapse text-left">
                         <thead>
                           <tr className="h-9 border-b border-slate-100 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
-                            <th className="px-3 py-2">Employee</th>
-                            <th className="px-3 py-2">Department / Location</th>
-                            <th className="px-3 py-2">Pending Assets</th>
-                            <th className="px-3 py-2">Clearance Status</th>
-                            <th className="px-3 py-2 text-right">Actions</th>
+                            <th className="px-3 py-2">{t('employee')}</th>
+                            <th className="px-3 py-2">{t('departmentLocation')}</th>
+                            <th className="px-3 py-2">{t('pendingAssets')}</th>
+                            <th className="px-3 py-2">{t('clearanceStatus')}</th>
+                            <th className="px-3 py-2 text-right">{t('actions')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">

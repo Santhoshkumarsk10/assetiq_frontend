@@ -4,6 +4,7 @@ import Modal from '@/components/Modal';
 import SmoothTabs from '@/components/SmoothTabs';
 import ViewModeSwitcher from '@/components/ViewModeSwitcher';
 import PaginationBar from '@/components/PaginationBar';
+import KpiStatCard from '@/components/KpiStatCard';
 import { RolesListSkeleton } from '@/components/ListSkeleton';
 import SearchableSelect from '@/components/SearchableSelect';
 import { rolesApi } from '@/lib/api';
@@ -96,6 +97,10 @@ export default function RolesPermissionsPage() {
   const [rolesViewMode, setRolesViewMode] = useState('table'); // 'table' | 'cards' | 'split'
   const [roles, setRoles] = useState([]);
   const [allPermissions, setAllPermissions] = useState([]);
+  const [drawerPermissions, setDrawerPermissions] = useState([]);
+  const [modalRoles, setModalRoles] = useState([]);
+  const [roleStats, setRoleStats] = useState(null);
+  const [permPagination, setPermPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [savingRoleId, setSavingRoleId] = useState(null);
 
@@ -141,10 +146,23 @@ export default function RolesPermissionsPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await rolesApi.list({}); // Get all roles and permissions without pagination
+      const payload = activeTab === 'permissions'
+        ? {
+            paginatePerms: true,
+            permPage,
+            permLimit,
+            permSearch: permSearch.trim() || undefined,
+          }
+        : {
+            roleSearch: roleSearch.trim() || undefined,
+          };
+
+      const data = await rolesApi.list(payload);
       const fetchedRoles = data.roles || [];
       setRoles(fetchedRoles);
       setAllPermissions(data.permissions || []);
+      if (data.stats) setRoleStats(data.stats);
+      if (data.permPagination) setPermPagination(data.permPagination);
 
       // Initialize local state mapping roleId to array of its permission IDs
       const stateMap = {};
@@ -161,13 +179,47 @@ export default function RolesPermissionsPage() {
       console.error('Error loading roles & permissions:', e);
     }
     setLoading(false);
-  }, []);
+  }, [activeTab, permPage, permLimit, permSearch, roleSearch]);
 
-  // Load data once on mount (fetches both roles and permissions in one call)
+  // Backend filter for Manage Role drawer permissions (search + enabled/disabled)
+  useEffect(() => {
+    if (!selectedRoleId) return;
+    const timer = setTimeout(async () => {
+      try {
+        const data = await rolesApi.list({
+          roleId: selectedRoleId,
+          permSearch: rolePermSearch.trim() || undefined,
+          permStatus: rolePermFilter !== 'all' ? rolePermFilter : undefined,
+        });
+        setDrawerPermissions(data.permissions || []);
+      } catch (e) {
+        console.error('Error filtering role permissions:', e);
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [selectedRoleId, rolePermSearch, rolePermFilter]);
+
+  // Backend search for Roles checkboxes inside Permission modal
+  useEffect(() => {
+    if (!showPermModal) return;
+    const timer = setTimeout(async () => {
+      try {
+        const data = await rolesApi.list({
+          roleSearch: modalRoleSearch.trim() || undefined,
+        });
+        setModalRoles(data.roles || []);
+      } catch (e) {
+        console.error('Error filtering modal roles:', e);
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [showPermModal, modalRoleSearch]);
+
+  // Load data on mount & whenever backend search/pagination params change
   useEffect(() => {
     const timer = setTimeout(() => {
       loadData();
-    }, 0);
+    }, 150);
     return () => clearTimeout(timer);
   }, [loadData]);
 
@@ -379,113 +431,63 @@ export default function RolesPermissionsPage() {
     return acc;
   }, {});
 
-  const filteredPerms = allPermissions.filter(p =>
-    p.name.toLowerCase().includes(permSearch.toLowerCase()) ||
-    (p.description || '').toLowerCase().includes(permSearch.toLowerCase())
-  );
+  // Backend-filtered & paginated permissions and roles
+  const filteredPerms = allPermissions;
+  const totalPermPages = Math.max(1, permPagination.totalPages || 1);
+  const displayedPerms = allPermissions;
+  const filteredRoles = roles;
 
-  const totalPermPages = Math.ceil(filteredPerms.length / permLimit);
-
-  const displayedPerms = filteredPerms.slice(
-    (permPage - 1) * permLimit,
-    permPage * permLimit
-  );
-
-  // Filters for role sidebar
-  const filteredRoles = roles.filter(role =>
-    role.name.toLowerCase().includes(roleSearch.toLowerCase()) ||
-    (role.description || '').toLowerCase().includes(roleSearch.toLowerCase())
-  );
-
-  // Filters for roles checkboxes in modal
-  const filteredModalRoles = roles.filter(role =>
-    role.name.toLowerCase().includes(modalRoleSearch.toLowerCase()) ||
-    (role.description || '').toLowerCase().includes(modalRoleSearch.toLowerCase())
-  );
+  // Backend-filtered roles for Permission modal
+  const filteredModalRoles = modalRoles.length > 0 || modalRoleSearch ? modalRoles : roles;
 
   return (
     <>
       {/* 4-Card KPI Strip matching Users page */}
       {(() => {
-        const coveragePct = roles.length > 0 && allPermissions.length > 0
-          ? Math.round((roles.reduce((acc, r) => acc + (rolePermissionsState[r.id]?.length || 0), 0) / (roles.length * allPermissions.length)) * 100)
-          : 0;
-        const fullAccessCount = roles.filter(
+        const totalRolesVal = roleStats?.totalRoles ?? roles.length;
+        const totalPermsVal = roleStats?.totalPermissions ?? allPermissions.length;
+        const coveragePct = roleStats?.coveragePct ?? (
+          roles.length > 0 && allPermissions.length > 0
+            ? Math.round((roles.reduce((acc, r) => acc + (rolePermissionsState[r.id]?.length || 0), 0) / (roles.length * allPermissions.length)) * 100)
+            : 0
+        );
+        const fullAccessCount = roleStats?.fullAccessCount ?? roles.filter(
           (r) => allPermissions.length > 0 && (rolePermissionsState[r.id]?.length || 0) === allPermissions.length
         ).length;
         return (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
-            {/* KPI 1: Total Roles */}
-            <button
-              type="button"
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3">
+            <KpiStatCard
+              label={t('totalRoles')}
+              value={totalRolesVal}
+              sub="Access groups"
+              icon={Shield}
+              tone="blue"
+              active={activeTab === 'roles'}
               onClick={() => { setActiveTab('roles'); setSelectedRoleId(null); }}
-              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-                activeTab === 'roles' ? 'border-blue-300 ring-1 ring-blue-100' : 'border-slate-200/90 hover:border-blue-300 hover:shadow-sm'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Total Roles</p>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">{roles.length}</p>
-                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">Access groups</span>
-                </div>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 transition group-hover:bg-blue-600 group-hover:text-white shrink-0">
-                <Shield size={19} strokeWidth={2.2} />
-              </div>
-            </button>
-
-            {/* KPI 2: Total Permissions */}
-            <button
-              type="button"
+            />
+            <KpiStatCard
+              label={t('totalPermissions')}
+              value={totalPermsVal}
+              sub="Capabilities"
+              icon={Key}
+              tone="emerald"
+              active={activeTab === 'permissions'}
               onClick={() => setActiveTab('permissions')}
-              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-                activeTab === 'permissions' ? 'border-emerald-400 ring-1 ring-emerald-100' : 'border-slate-200/90 hover:border-emerald-300 hover:shadow-sm'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Total Permissions</p>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">{allPermissions.length}</p>
-                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">Capabilities</span>
-                </div>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 transition group-hover:bg-emerald-600 group-hover:text-white shrink-0">
-                <Key size={19} strokeWidth={2.2} />
-              </div>
-            </button>
-
-            {/* KPI 3: Access Coverage */}
-            <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-xs">
-              <div className="flex items-center justify-between gap-2 w-full">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Access Coverage</p>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">{coveragePct}%</p>
-                  </div>
-                </div>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600 shrink-0">
-                  <Lock size={18} strokeWidth={2.2} />
-                </div>
-              </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-emerald-500 transition-all duration-300" style={{ width: `${coveragePct}%` }} />
-              </div>
-            </div>
-
-            {/* KPI 4: Full Access Roles */}
-            <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-xs">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Full Access</p>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <p className="text-xl sm:text-2xl font-bold leading-none text-amber-600 font-mono">{fullAccessCount}</p>
-                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">Admin roles</span>
-                </div>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 shrink-0">
-                <Shield size={19} strokeWidth={2.2} />
-              </div>
-            </div>
+            />
+            <KpiStatCard
+              label={t('accessCoverage')}
+              value={`${coveragePct}%`}
+              sub="Assigned scopes"
+              icon={Lock}
+              tone="violet"
+            />
+            <KpiStatCard
+              label={t('fullAccess')}
+              value={fullAccessCount}
+              sub="Admin roles"
+              icon={Shield}
+              tone="amber"
+            />
           </div>
         );
       })()}
@@ -497,8 +499,8 @@ export default function RolesPermissionsPage() {
           onChange={setActiveTab}
           className="mb-3"
           tabs={[
-            { id: 'roles', label: 'Roles', count: roles.length },
-            { id: 'permissions', label: 'Permissions', count: allPermissions.length },
+            { id: 'roles', label: 'Roles', count: roleStats?.totalRoles ?? roles.length },
+            { id: 'permissions', label: 'Permissions', count: roleStats?.totalPermissions ?? allPermissions.length },
           ]}
           rightContent={
             <div className="flex items-center gap-2">
@@ -609,10 +611,10 @@ export default function RolesPermissionsPage() {
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200">
-                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Role Name</th>
-                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Description</th>
-                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Permission Count</th>
-                    <th className="text-right px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Actions</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('roleName')}</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('description')}</th>
+                    <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('permissionCount')}</th>
+                    <th className="text-right px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1047,17 +1049,9 @@ export default function RolesPermissionsPage() {
                 const enabledTotal = currentPerms.length;
                 const disabledTotal = Math.max(allPermissions.length - enabledTotal, 0);
 
-                // Filter permissions to assign on this side
-                const filteredAllPermissionsForRole = allPermissions.filter(p => {
-                  const matchesSearch =
-                    p.name.toLowerCase().includes(rolePermSearch.toLowerCase()) ||
-                    (p.description || '').toLowerCase().includes(rolePermSearch.toLowerCase());
-                  if (!matchesSearch) return false;
-                  const isAssigned = currentPerms.includes(p.id);
-                  if (rolePermFilter === 'enabled') return isAssigned;
-                  if (rolePermFilter === 'disabled') return !isAssigned;
-                  return true;
-                });
+                // Backend-filtered permissions for this role
+                const filteredAllPermissionsForRole =
+                  (rolePermSearch || rolePermFilter !== 'all') ? drawerPermissions : allPermissions;
 
                 // Group filtered permissions by prefix
                 const grouped = groupPermissions(filteredAllPermissionsForRole);
@@ -1355,10 +1349,10 @@ export default function RolesPermissionsPage() {
             <table className="w-full border-collapse">
               <thead>
                 <tr className="border-b border-slate-200">
-                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Permission Scope Name</th>
-                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Description</th>
-                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Assigned Roles</th>
-                  <th className="text-right px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Actions</th>
+                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('permissionScopeName')}</th>
+                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('description')}</th>
+                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('assignedRoles')}</th>
+                  <th className="text-right px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1628,7 +1622,7 @@ export default function RolesPermissionsPage() {
           <PaginationBar
             page={permPage}
             totalPages={totalPermPages}
-            total={filteredPerms.length}
+            total={permPagination.total || filteredPerms.length}
             limit={permLimit}
             onPageChange={setPermPage}
             onLimitChange={(val) => {

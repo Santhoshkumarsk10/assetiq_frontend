@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, Suspense, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import SearchableSelect from "@/components/SearchableSelect";
 import PaginationBar from "@/components/PaginationBar";
+import KpiStatCard from "@/components/KpiStatCard";
 import ExportDropdown from "@/components/ExportDropdown";
 import DateRangePicker from "@/components/DateRangePicker";
 import { useLanguage } from "@/context/LanguageContext";
@@ -15,6 +16,10 @@ import {
   X,
   SlidersHorizontal,
   ChevronDown,
+  ArrowLeftRight,
+  CheckCircle,
+  RotateCcw,
+  Users,
 } from "lucide-react";
 
 const STATUS_COLORS = {
@@ -235,6 +240,7 @@ function AllocationsReportPageInner() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [totalItems, setTotalItems] = useState(0);
+  const [summary, setSummary] = useState(null);
 
   // Reset page to 1 when filters change
   useEffect(() => {
@@ -253,6 +259,7 @@ function AllocationsReportPageInner() {
         endDate
       });
       setAllocationHistory(data.allocations || []);
+      setSummary(data.summary || null);
       const totalCount = data.pagination?.total ?? data.total ?? (Array.isArray(data.allocations) ? data.allocations.length : 0);
       setTotalItems(totalCount);
     } catch (e) {
@@ -323,27 +330,53 @@ function AllocationsReportPageInner() {
   return (
     <>
       <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-100 shadow-xs">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              Asset In/Out Reports
-            </h1>
-            <p className="text-slate-500 text-xs sm:text-sm mt-0.5 sm:mt-1">
-              Generate and track logs of assets checking in and out across locations.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end sm:justify-start">
-            <ExportDropdown onExport={handleExport} disabled={loading} />
-          </div>
+        {/* Option 5: Active Deep Navy KPI Stats */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <KpiStatCard
+            label={t('totalMovements')}
+            value={(summary?.totalAllocationsCount ?? totalItems).toLocaleString()}
+            sub="All allocations"
+            rightText="100%"
+            icon={ArrowLeftRight}
+            tone="slate"
+            active={selectedStatus === ""}
+            onClick={() => setSelectedStatus("")}
+          />
+          <KpiStatCard
+            label={t('activeAllocated')}
+            value={(summary?.activeAllocationsCount ?? allocationHistory.filter((a) => a.status === "active").length).toLocaleString()}
+            sub="Currently held"
+            rightText={`${(summary?.totalAllocationsCount ?? totalItems) > 0 ? Math.round(((summary?.activeAllocationsCount ?? 0) / (summary?.totalAllocationsCount ?? totalItems)) * 100) : 0}%`}
+            icon={CheckCircle}
+            tone="blue"
+            active={selectedStatus === "active"}
+            onClick={() => setSelectedStatus(selectedStatus === "active" ? "" : "active")}
+          />
+          <KpiStatCard
+            label={t('returned')}
+            value={(summary?.returnedAllocationsCount ?? allocationHistory.filter((a) => a.status === "returned").length).toLocaleString()}
+            sub="Checked back in"
+            rightText={`${(summary?.totalAllocationsCount ?? totalItems) > 0 ? Math.round(((summary?.returnedAllocationsCount ?? 0) / (summary?.totalAllocationsCount ?? totalItems)) * 100) : 0}%`}
+            icon={RotateCcw}
+            tone="emerald"
+            active={selectedStatus === "returned"}
+            onClick={() => setSelectedStatus(selectedStatus === "returned" ? "" : "returned")}
+          />
+          <KpiStatCard
+            label={t('employeesAssigned')}
+            value={(summary?.uniqueEmployeesCount ?? new Set(allocationHistory.map((a) => a.user_id).filter(Boolean)).size).toLocaleString()}
+            sub="Unique assignees"
+            icon={Users}
+            tone="violet"
+          />
         </div>
 
         {/* Desktop Filter Toolbar */}
-        <div className="hidden md:flex flex-col gap-3 bg-white border border-slate-100 p-4 rounded-2xl shadow-xs">
-          <div className="flex items-center gap-3">
+        <div className="hidden md:flex flex-col gap-3 bg-white border border-slate-100 p-3.5 rounded-2xl shadow-xs">
+          <div className="flex items-center gap-2.5">
             {/* Search Input */}
             <div className="flex-1 relative">
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl h-9 px-3 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
                 <Search size={16} className="text-slate-400 shrink-0" />
                 <input
                   type="text"
@@ -375,20 +408,6 @@ function AllocationsReportPageInner() {
               </div>
             </div>
 
-            {/* Status Select */}
-            <div className="w-[180px] shrink-0">
-              <SearchableSelect
-                options={[
-                  { value: "", label: "All Status" },
-                  { value: "active", label: "Active (Assigned)" },
-                  { value: "returned", label: "Returned" }
-                ]}
-                value={selectedStatus}
-                onChange={val => setSelectedStatus(val)}
-                className="w-full"
-              />
-            </div>
-
             {/* Date Range Picker */}
             <div className="w-[230px] shrink-0">
               <DateRangePicker
@@ -402,12 +421,14 @@ function AllocationsReportPageInner() {
               />
             </div>
 
+            <ExportDropdown onExport={handleExport} disabled={loading} />
+
             {/* Clear Filters Button */}
             {activeFilterCount > 0 && (
               <button
                 type="button"
                 onClick={resetFilters}
-                className="px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer shrink-0"
+                className="h-9 px-3 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer shrink-0"
                 title="Reset all filters"
               >
                 Clear
