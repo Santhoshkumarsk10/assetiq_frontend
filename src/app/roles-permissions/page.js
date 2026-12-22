@@ -575,13 +575,13 @@ export default function RolesPermissionsPage() {
         />
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs">
+        <div className="py-2">
           <RolesListSkeleton rows={5} />
         </div>
       ) : activeTab === 'roles' ? (
         !selectedRoleId ? (
           /* Default State: Full-Width Table matching Permissions tab */
-          <div key="roles-table" className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-5 shadow-3xs mb-6 sm:mb-10 animate-tab-in">
+          <div key="roles-table" className="flex-1 flex flex-col animate-tab-in">
             <div className="flex md:hidden flex-col gap-2.5 items-center justify-between mb-2.5">
               <div className="w-full relative">
                 <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl h-9 px-3.5">
@@ -1313,7 +1313,7 @@ export default function RolesPermissionsPage() {
           </div>
         )
       ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-5 shadow-3xs flex-1 flex flex-col">
+        <div className="flex-1 flex flex-col">
           {/* Mobile Search Bar */}
           <div className="block md:hidden mb-3">
             <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl h-9 px-3 shadow-2xs">
