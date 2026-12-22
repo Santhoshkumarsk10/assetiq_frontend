@@ -2,9 +2,10 @@
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import AppLayout from "@/components/AppLayout";
 import SearchableSelect from "@/components/SearchableSelect";
+import PaginationBar from "@/components/PaginationBar";
 import DateRangePicker from "@/components/DateRangePicker";
+import SmoothDialog from "@/components/SmoothDialog";
 import { reportApi, locationApi } from "@/lib/api";
 import { lockScroll, unlockScroll } from "@/lib/scrollLock";
 import {
@@ -592,8 +593,8 @@ export default function CustomReportBuilder() {
   );
 
   return (
-    <AppLayout>
-      <div className="mx-auto space-y-4 sm:space-y-6 pt-3 sm:pt-5 mb-6">
+    <>
+      <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
           <div className="flex items-center gap-3">
@@ -959,13 +960,19 @@ export default function CustomReportBuilder() {
 
           {/* Persistent Results Pagination */}
           {filteredData.length > 0 && (
-            <TablePagination
-              currentPage={previewPage}
-              totalItems={filteredData.length}
+            <PaginationBar
+              page={previewPage}
+              totalPages={Math.max(1, Math.ceil(filteredData.length / previewLimit))}
+              total={filteredData.length}
               limit={previewLimit}
               onPageChange={setPreviewPage}
-              onLimitChange={setPreviewLimit}
-              currentItemsCount={paginatedData.length}
+              onLimitChange={(val) => {
+                setPreviewLimit(val);
+                setPreviewPage(1);
+              }}
+              itemLabel="records"
+              limitOptions={[5, 10, 15, 20]}
+              className="px-4 pb-3"
             />
           )}
         </div>
@@ -988,9 +995,12 @@ export default function CustomReportBuilder() {
       {/* MODALS */}
 
       {/* 1. Send via Email Modal */}
-      {activeModal === "send" && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-[1000] p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-100 max-w-md w-full p-5 sm:p-6 shadow-xl relative animate-in fade-in zoom-in duration-200 my-auto max-h-[90vh] overflow-y-auto">
+      <SmoothDialog
+        isOpen={activeModal === "send"}
+        onClose={() => setActiveModal(null)}
+        maxWidth="max-w-md"
+        className="p-5 sm:p-6"
+      >
             <button
               type="button"
               onClick={() => setActiveModal(null)}
@@ -1075,14 +1085,15 @@ export default function CustomReportBuilder() {
                 )}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </SmoothDialog>
 
       {/* 2. Schedule Report Modal */}
-      {activeModal === "schedule" && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-[1000] p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-slate-100 max-w-md w-full p-5 sm:p-6 shadow-xl relative animate-in fade-in zoom-in duration-200 my-auto max-h-[90vh] overflow-y-auto">
+      <SmoothDialog
+        isOpen={activeModal === "schedule"}
+        onClose={() => setActiveModal(null)}
+        maxWidth="max-w-md"
+        className="p-5 sm:p-6"
+      >
             <button
               type="button"
               onClick={() => setActiveModal(null)}
@@ -1241,9 +1252,7 @@ export default function CustomReportBuilder() {
                 <CheckCircle size={14} /> Save Schedule
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </SmoothDialog>
       {/* Source Filters Modal / Drawer */}
       {showFilterSheet && (
         <div
@@ -1463,6 +1472,6 @@ export default function CustomReportBuilder() {
           </div>
         </div>
       )}
-    </AppLayout>
+    </>
   );
 }

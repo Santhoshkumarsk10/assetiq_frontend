@@ -1,6 +1,5 @@
 'use client';
 import { useState, useEffect } from 'react';
-import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/context/AuthContext';
 import { User, Mail, Phone, Shield, MapPin, Key } from 'lucide-react';
 import { useToast } from '@/context/ToastContext';
@@ -93,7 +92,7 @@ export default function ProfilePage() {
   const initials = user?.name ? user.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2) : '??';
 
   return (
-    <AppLayout>
+    <>
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-slate-900">User Profile</h1>
         <p className="text-slate-500 text-sm mt-1">View and update your personal details and account settings</p>
@@ -263,6 +262,6 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
-    </AppLayout>
+    </>
   );
 }

@@ -1,8 +1,10 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import AppLayout from '@/components/AppLayout';
-import AnimatedPageTitle from '@/components/AnimatedPageTitle';
+import { createPortal } from 'react-dom';
 import Modal from '@/components/Modal';
+import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import PaginationBar from '@/components/PaginationBar';
+import { TicketsListSkeleton, CardGridSkeleton } from '@/components/ListSkeleton';
 import StatusBadge from '@/components/StatusBadge';
 import SearchableSelect from '@/components/SearchableSelect';
 import { ticketApi } from '@/lib/api';
@@ -13,6 +15,7 @@ import {
   Plus,
   Eye,
   UserCheck,
+  UserPlus,
   CheckCircle,
   XCircle,
   X,
@@ -27,6 +30,8 @@ import {
   Filter,
   SlidersHorizontal,
   ChevronDown,
+  Download,
+  MoreVertical,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -235,6 +240,83 @@ export default function TicketsPage() {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [summary, setSummary] = useState(null);
   const [showFilterSheet, setShowFilterSheet] = useState(false);
+  const [viewMode, setViewMode] = useState('table');
+  const [splitSelectedId, setSplitSelectedId] = useState(null);
+  const [drawerTicket, setDrawerTicket] = useState(null);
+  const [renderDrawerTicket, setRenderDrawerTicket] = useState(null);
+  const [drawerVisible, setDrawerVisible] = useState(false);
+  const [openDesktopMenu, setOpenDesktopMenu] = useState(null);
+  const [renderDesktopMenu, setRenderDesktopMenu] = useState(null);
+  const [desktopMenuVisible, setDesktopMenuVisible] = useState(false);
+
+  useEffect(() => {
+    if (drawerTicket) {
+      setRenderDrawerTicket(drawerTicket);
+      setComments(drawerTicket.comments || []);
+      const t1 = setTimeout(() => setDrawerVisible(true), 20);
+      ticketApi.details(drawerTicket.id)
+        .then((res) => {
+          if (res?.ticket) {
+            setRenderDrawerTicket(res.ticket);
+            setComments(res.ticket.comments || []);
+          }
+        })
+        .catch(() => {});
+      return () => clearTimeout(t1);
+    }
+    setDrawerVisible(false);
+    const t2 = setTimeout(() => setRenderDrawerTicket(null), 380);
+    return () => clearTimeout(t2);
+  }, [drawerTicket]);
+
+  useEffect(() => {
+    if (openDesktopMenu) {
+      setRenderDesktopMenu(openDesktopMenu);
+      const t1 = setTimeout(() => setDesktopMenuVisible(true), 16);
+      return () => clearTimeout(t1);
+    }
+    setDesktopMenuVisible(false);
+    const t2 = setTimeout(() => setRenderDesktopMenu(null), 180);
+    return () => clearTimeout(t2);
+  }, [openDesktopMenu]);
+
+  const handleViewModeChange = (nextMode) => {
+    setViewMode(nextMode);
+    if (nextMode === 'cards' && ![4, 8, 12, 16].includes(limit)) {
+      setLimit(8);
+      setPage(1);
+    } else if (nextMode !== 'cards' && ![5, 10, 15, 20].includes(limit)) {
+      setLimit(10);
+      setPage(1);
+    }
+  };
+
+  const exportTicketsCsv = () => {
+    const rows = [
+      ['Ticket ID', 'Subject', 'Category', 'Priority', 'Status', 'Raised By', 'Assignee', 'Created'],
+      ...tickets.map((tkt) => [
+        tkt.ticket_no || '',
+        tkt.title || '',
+        getCategoryLabel(tkt.category) || '',
+        tkt.priority || '',
+        tkt.status || '',
+        tkt.reporter?.name || '',
+        tkt.assignee?.name || 'Unassigned',
+        new Date(tkt.createdAt || tkt.created_at).toLocaleDateString(),
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'assetcare_tickets.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Exported assetcare_tickets.csv', 'success');
+  };
 
   // Modals
   const [showRaiseModal, setShowRaiseModal] = useState(false);
@@ -473,29 +555,38 @@ export default function TicketsPage() {
     await refreshTicketDetails(ticket.id);
   };
 
+  const drawerCommentsEndRef = useRef(null);
+
   useEffect(() => {
-    if (showDetailsModal && commentsEndRef.current) {
+    if ((showDetailsModal || drawerTicket) && commentsEndRef.current) {
       commentsEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [comments, showDetailsModal]);
+    if (drawerTicket && drawerCommentsEndRef.current) {
+      drawerCommentsEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [comments, showDetailsModal, drawerTicket]);
 
   // Post manual comment
   const handleAddComment = async (e) => {
     e.preventDefault();
-    if (!newComment.trim()) return;
+    const targetTicket = selectedTicket || renderDrawerTicket;
+    if (!newComment.trim() || !targetTicket) return;
 
     try {
       const data = await ticketApi.addComment({
-        ticket_id: selectedTicket.id,
+        ticket_id: targetTicket.id,
         message: newComment
       });
       setComments(prev => [...prev, data.comment]);
       setNewComment('');
-      if (commentsEndRef.current) {
-        setTimeout(() => {
+      setTimeout(() => {
+        if (commentsEndRef.current) {
           commentsEndRef.current.scrollIntoView({ behavior: 'smooth' });
-        }, 100);
-      }
+        }
+        if (drawerCommentsEndRef.current) {
+          drawerCommentsEndRef.current.scrollIntoView({ behavior: 'smooth' });
+        }
+      }, 100);
     } catch (e) {
       showToast(e.data?.error || 'Failed to post comment.', 'error');
     }
@@ -653,26 +744,8 @@ export default function TicketsPage() {
   ].filter(item => item.value > 0);
 
   return (
-    <AppLayout>
-      <div className="mx-auto space-y-4 sm:space-y-6 pt-3 sm:pt-5 mb-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
-          <div>
-            <AnimatedPageTitle title="Support Ticketing" />
-            <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-              Manage IT support requests, hardware incidents, and resolution tracking.
-            </p>
-          </div>
-          {canAdd && (
-            <button
-              type="button"
-              className="inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-2xs w-full sm:w-auto shrink-0"
-              onClick={openRaiseTicket}
-            >
-              <Plus size={16} /> Raise Ticket
-            </button>
-          )}
-        </div>
+    <>
+      <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
 
         {/* Compact Single-Container Statistics Overview */}
         <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs p-2 sm:p-3">
@@ -853,7 +926,7 @@ export default function TicketsPage() {
           <div className="flex items-center gap-3">
             {/* Search Input */}
             <form onSubmit={handleSearchSubmit} className="flex-1 relative">
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl h-9 px-3 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
                 <Search size={16} className="text-slate-400 shrink-0" />
                 <input
                   type="text"
@@ -874,23 +947,6 @@ export default function TicketsPage() {
                 )}
               </div>
             </form>
-
-            {/* Status Select */}
-            <div className="w-[170px] shrink-0">
-              <SearchableSelect
-                options={[
-                  { value: "", label: "All Status" },
-                  { value: "pending", label: "Pending Approval" },
-                  { value: "in_progress", label: "In Progress" },
-                  { value: "resolved", label: "Resolved" },
-                  { value: "closed", label: "Closed" },
-                  { value: "cancelled", label: "Cancelled" }
-                ]}
-                value={statusFilter}
-                onChange={val => { setStatusFilter(val); setPage(1); }}
-                className="w-full"
-              />
-            </div>
 
             {/* Priority Select */}
             <div className="w-[160px] shrink-0">
@@ -921,6 +977,31 @@ export default function TicketsPage() {
               />
             </div>
 
+            <ViewModeSwitcher viewMode={viewMode} onChange={handleViewModeChange} />
+
+            <button
+              type="button"
+              onClick={exportTicketsCsv}
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer shrink-0"
+            >
+              <Download size={14} className="text-slate-500" />
+              Export CSV
+            </button>
+
+            {canAdd && (
+              <button
+                type="button"
+                className="group inline-flex items-center justify-center h-9 px-2.5 hover:px-3.5 rounded-xl text-xs font-semibold cursor-pointer border-none bg-[#0B1730] hover:bg-[#17284d] text-white transition-all duration-300 ease-out shadow-xs shrink-0 whitespace-nowrap overflow-hidden"
+                onClick={openRaiseTicket}
+                aria-label="Raise Ticket"
+              >
+                <Plus size={17} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
+                <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[140px] group-hover:opacity-100 group-hover:ml-1.5">
+                  Raise Ticket
+                </span>
+              </button>
+            )}
+
             {/* Clear Button */}
             {(activeFilterCount > 0 || search) && (
               <button
@@ -938,6 +1019,16 @@ export default function TicketsPage() {
         {/* Mobile Search & Filter Bar */}
         <div className="block md:hidden">
           <div className="flex items-center gap-2">
+            {canAdd && (
+              <button
+                type="button"
+                className="inline-flex items-center justify-center h-9 w-9 rounded-xl border-none bg-[#0B1730] hover:bg-[#17284d] text-white cursor-pointer shrink-0 shadow-xs"
+                onClick={openRaiseTicket}
+                aria-label="Raise Ticket"
+              >
+                <Plus size={17} />
+              </button>
+            )}
             <form onSubmit={handleSearchSubmit} className="flex-1 relative">
               <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 shadow-2xs transition-all">
                 <Search size={16} className="text-slate-400 shrink-0" />
@@ -1030,9 +1121,8 @@ export default function TicketsPage() {
         {/* Tickets Table & Mobile Cards */}
         <div className="border border-slate-100 rounded-2xl overflow-hidden bg-white shadow-xs">
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-16 text-slate-500 text-xs">
-              <div className="w-6 h-6 border-2 border-slate-200 border-t-emerald-500 rounded-full animate-spin mb-2" />
-              Loading tickets...
+            <div className="p-4">
+              {viewMode === 'cards' ? <CardGridSkeleton cards={limit || 8} /> : <TicketsListSkeleton rows={8} />}
             </div>
           ) : tickets.length === 0 ? (
             <div className="text-center py-16 text-slate-400 text-xs font-medium">
@@ -1041,6 +1131,7 @@ export default function TicketsPage() {
           ) : (
             <>
               {/* Desktop Table View */}
+              {viewMode === 'table' && (
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -1058,25 +1149,12 @@ export default function TicketsPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {tickets.map((tkt) => {
-                      const canAssignThis = !['closed', 'cancelled'].includes(tkt.status) && (
-                        isSuperAdminOrAdmin || (isLocationAdmin && (!tkt.assigned_to || ['pending', 'in_progress'].includes(tkt.status)))
-                      );
-                      const canResolveThis = tkt.status === 'in_progress' && (
-                        isSuperAdminOrAdmin || (isITAdmin && parseInt(tkt.assigned_to) === parseInt(user?.id))
-                      );
-                      const canCloseThis = !['closed', 'cancelled'].includes(tkt.status) && (
-                        isSuperAdminOrAdmin ||
-                        (isITAdmin && tkt.assigned_to && parseInt(tkt.assigned_to) === parseInt(user?.id)) ||
-                        (isRegularUser && tkt.status === 'resolved' && parseInt(tkt.user_id) === parseInt(user?.id))
-                      );
-                      const canCancelThis = !['closed', 'cancelled'].includes(tkt.status) && (
-                        isSuperAdminOrAdmin ||
-                        isLocationAdmin ||
-                        (isITAdmin && tkt.assigned_to && parseInt(tkt.assigned_to) === parseInt(user?.id))
-                      );
-
                       return (
-                        <tr key={tkt.id} className="text-slate-700 text-xs hover:bg-slate-50/50 transition-colors">
+                        <tr
+                          key={tkt.id}
+                          onClick={() => setDrawerTicket(tkt)}
+                          className="text-slate-700 text-xs hover:bg-slate-50/70 transition-colors cursor-pointer"
+                        >
                           <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">{tkt.ticket_no}</td>
                           <td className="py-3.5 px-4 font-medium max-w-[200px] truncate" title={tkt.title}>{tkt.title}</td>
                           <td className="py-3.5 px-4 whitespace-nowrap">{t(getCategoryLabel(tkt.category))}</td>
@@ -1111,62 +1189,29 @@ export default function TicketsPage() {
                           <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap">
                             {new Date(tkt.createdAt || tkt.created_at).toLocaleDateString()}
                           </td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="flex justify-end gap-1 items-center">
-                              <button
-                                type="button"
-                                onClick={() => openViewDetails(tkt)}
-                                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 border-none bg-transparent cursor-pointer transition-colors"
-                                title={t('view')}
-                              >
-                                <Eye size={16} />
-                              </button>
-                              {canAssignThis && (
-                                <button
-                                  type="button"
-                                  onClick={() => openAssign(tkt)}
-                                  className="p-1.5 text-blue-500 hover:text-blue-700 rounded-lg hover:bg-blue-50 border-none bg-transparent cursor-pointer transition-colors"
-                                  title="Assign to IT Admin"
-                                >
-                                  <UserCheck size={16} />
-                                </button>
-                              )}
-                              {canResolveThis && (
-                                <button
-                                  type="button"
-                                  onClick={() => openResolve(tkt)}
-                                  className="p-1.5 text-emerald-500 hover:text-emerald-700 rounded-lg hover:bg-emerald-50 border-none bg-transparent cursor-pointer transition-colors"
-                                  title="Resolve Ticket"
-                                >
-                                  <CheckCircle size={16} />
-                                </button>
-                              )}
-                              {canCancelThis && (
-                                <button
-                                  type="button"
-                                  onClick={() => openCancel(tkt)}
-                                  className="p-1.5 text-rose-500 hover:text-rose-700 rounded-lg hover:bg-rose-50 border-none bg-transparent cursor-pointer transition-colors"
-                                  title={t('cancel')}
-                                >
-                                  <XCircle size={16} />
-                                </button>
-                              )}
-                              {canCloseThis && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleClose(tkt)}
-                                  className="p-1.5 text-slate-500 hover:text-slate-700 rounded-lg hover:bg-slate-100 border-none bg-transparent cursor-pointer transition-colors"
-                                  title={t('close')}
-                                >
-                                  <X size={16} />
-                                </button>
-                              )}
-                              {isITAdmin && !tkt.assigned_to && !['closed', 'cancelled'].includes(tkt.status) && (
-                                <span className="text-[10px] text-slate-400 italic bg-slate-100 px-2 py-0.5 rounded">
-                                  Awaiting Location Admin
-                                </span>
-                              )}
-                            </div>
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (openDesktopMenu?.ticket?.id === tkt.id) {
+                                  setOpenDesktopMenu(null);
+                                  return;
+                                }
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const openUp = rect.bottom + 220 > window.innerHeight;
+                                setOpenDesktopMenu({
+                                  ticket: tkt,
+                                  top: openUp ? undefined : rect.bottom + 4,
+                                  bottom: openUp ? window.innerHeight - rect.top + 4 : undefined,
+                                  right: window.innerWidth - rect.right,
+                                });
+                              }}
+                              aria-label="Ticket actions"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent bg-transparent text-slate-400 transition hover:border-slate-200 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                            >
+                              <MoreVertical size={16} />
+                            </button>
                           </td>
                         </tr>
                       );
@@ -1174,6 +1219,160 @@ export default function TicketsPage() {
                   </tbody>
                 </table>
               </div>
+              )}
+
+              {/* Desktop Cards View */}
+              {viewMode === 'cards' && (
+                <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 p-4">
+                  {tickets.map((tkt) => (
+                    <div
+                      key={tkt.id}
+                      onClick={() => setDrawerTicket(tkt)}
+                      className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-mono text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md">
+                          {tkt.ticket_no}
+                        </span>
+                        <StatusBadge status={tkt.status} />
+                      </div>
+                      <h4 className="mt-3 text-sm font-bold text-slate-900 group-hover:text-[#059669] line-clamp-1">
+                        {tkt.title}
+                      </h4>
+                      <p className="mt-0.5 text-xs text-slate-500 truncate">{getCategoryLabel(tkt.category)}</p>
+                      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-[11px]">
+                        <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">Priority</span>
+                          <span className="truncate block font-semibold capitalize text-slate-700">{tkt.priority}</span>
+                        </div>
+                        <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">Assignee</span>
+                          <span className="truncate block font-semibold text-slate-700">{tkt.assignee?.name || 'Unassigned'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Desktop Split View */}
+              {viewMode === 'split' && (() => {
+                const activeTkt = tickets.find((tkt) => tkt.id === splitSelectedId) || tickets[0];
+                const canAssignActive = activeTkt && !['closed', 'cancelled'].includes(activeTkt.status) && (
+                  isSuperAdminOrAdmin || (isLocationAdmin && (!activeTkt.assigned_to || ['pending', 'in_progress'].includes(activeTkt.status)))
+                );
+                const canResolveActive = activeTkt && activeTkt.status === 'in_progress' && (
+                  isSuperAdminOrAdmin || (isITAdmin && parseInt(activeTkt.assigned_to) === parseInt(user?.id))
+                );
+                const canCloseActive = activeTkt && !['closed', 'cancelled'].includes(activeTkt.status) && (
+                  isSuperAdminOrAdmin ||
+                  (isITAdmin && activeTkt.assigned_to && parseInt(activeTkt.assigned_to) === parseInt(user?.id)) ||
+                  (isRegularUser && activeTkt.status === 'resolved' && parseInt(activeTkt.user_id) === parseInt(user?.id))
+                );
+                return (
+                  <div className="hidden md:grid grid-cols-12 divide-x divide-slate-100 overflow-hidden min-h-[420px]">
+                    <div className="col-span-5 xl:col-span-4 h-full divide-y divide-slate-100 overflow-y-auto bg-white">
+                      {tickets.map((tkt) => {
+                        const isSel = activeTkt?.id === tkt.id;
+                        return (
+                          <button
+                            key={tkt.id}
+                            type="button"
+                            onClick={() => setSplitSelectedId(tkt.id)}
+                            className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition border-y-0 border-r-0 cursor-pointer ${
+                              isSel
+                                ? 'bg-emerald-50/70 border-l-[3px] border-l-[#059669]'
+                                : 'bg-white border-l-[3px] border-l-transparent hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="truncate block text-xs font-bold text-slate-900">{tkt.title}</span>
+                              <p className="truncate text-[11px] font-mono text-slate-500 mt-0.5">
+                                {tkt.ticket_no} • {tkt.assignee?.name || 'Unassigned'}
+                              </p>
+                            </div>
+                            <StatusBadge status={tkt.status} className="!text-[9.5px] !px-1.5 !py-0.5 shrink-0" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="col-span-7 xl:col-span-8 bg-slate-50/50 p-5 overflow-y-auto">
+                      {activeTkt && (
+                        <div className="space-y-4">
+                          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <span className="font-mono text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                                {activeTkt.ticket_no}
+                              </span>
+                              <h3 className="text-base font-bold text-slate-900 mt-1.5">{activeTkt.title}</h3>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openViewDetails(activeTkt)}
+                                className="rounded-xl bg-[#0B1730] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                              >
+                                Open Thread
+                              </button>
+                              {canAssignActive && (
+                                <button
+                                  type="button"
+                                  onClick={() => openAssign(activeTkt)}
+                                  className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                                >
+                                  Assign
+                                </button>
+                              )}
+                              {canResolveActive && (
+                                <button
+                                  type="button"
+                                  onClick={() => openResolve(activeTkt)}
+                                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  Resolve
+                                </button>
+                              )}
+                              {canCloseActive && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClose(activeTkt)}
+                                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  Close
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Category</span>
+                              <p className="mt-1 text-xs font-semibold text-slate-800">{getCategoryLabel(activeTkt.category)}</p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Priority</span>
+                              <p className="mt-1 text-xs font-semibold capitalize text-slate-800">{activeTkt.priority}</p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Raised By</span>
+                              <p className="mt-1 text-xs font-semibold text-slate-800">{activeTkt.reporter?.name || '—'}</p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Assignee</span>
+                              <p className="mt-1 text-xs font-semibold text-slate-800">{activeTkt.assignee?.name || 'Unassigned'}</p>
+                            </div>
+                          </div>
+                          {activeTkt.description && (
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-4 text-xs text-slate-700 leading-relaxed">
+                              <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Description</span>
+                              {activeTkt.description}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Mobile Cards View */}
               <div className="block md:hidden space-y-2.5 p-3 sm:p-4">
@@ -1314,13 +1513,19 @@ export default function TicketsPage() {
           )}
 
           {/* Persistent Pagination */}
-          <TablePagination
-            currentPage={page}
-            totalItems={total}
+          <PaginationBar
+            page={page}
+            totalPages={totalPages}
+            total={total}
             limit={limit}
             onPageChange={setPage}
-            onLimitChange={setLimit}
-            currentItemsCount={tickets.length}
+            onLimitChange={(val) => {
+              setLimit(val);
+              setPage(1);
+            }}
+            itemLabel="tickets"
+            limitOptions={viewMode === 'cards' ? [4, 8, 12, 16] : [5, 10, 15, 20]}
+            className="px-4 pb-3"
           />
         </div>
       </div>
@@ -1788,6 +1993,319 @@ export default function TicketsPage() {
           </form>
         </Modal>
       )}
-    </AppLayout>
+
+      {/* Desktop 3-Dot Action Menu Portal */}
+      {renderDesktopMenu?.ticket && typeof document !== 'undefined' && createPortal(
+        <div
+          className={`fixed inset-0 z-[500] ${desktopMenuVisible ? 'pointer-events-auto' : 'pointer-events-none'}`}
+          onClick={() => setOpenDesktopMenu(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              top: renderDesktopMenu.top !== undefined ? `${renderDesktopMenu.top}px` : undefined,
+              bottom: renderDesktopMenu.bottom !== undefined ? `${renderDesktopMenu.bottom}px` : undefined,
+              right: `${renderDesktopMenu.right}px`,
+            }}
+            className={`fixed z-[501] w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-left shadow-xl origin-top-right transform transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              desktopMenuVisible ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 -translate-y-1'
+            }`}
+          >
+            {(() => {
+              const tkt = renderDesktopMenu.ticket;
+              const canAssignThis = !['closed', 'cancelled'].includes(tkt.status) && (
+                isSuperAdminOrAdmin || (isLocationAdmin && (!tkt.assigned_to || ['pending', 'in_progress'].includes(tkt.status)))
+              );
+              const canResolveThis = tkt.status === 'in_progress' && (
+                isSuperAdminOrAdmin || (isITAdmin && parseInt(tkt.assigned_to) === parseInt(user?.id))
+              );
+              const canCloseThis = !['closed', 'cancelled'].includes(tkt.status) && (
+                isSuperAdminOrAdmin ||
+                (isITAdmin && tkt.assigned_to && parseInt(tkt.assigned_to) === parseInt(user?.id)) ||
+                (isRegularUser && tkt.status === 'resolved' && parseInt(tkt.user_id) === parseInt(user?.id))
+              );
+              const canCancelThis = !['closed', 'cancelled'].includes(tkt.status) && (
+                isSuperAdminOrAdmin ||
+                isLocationAdmin ||
+                (isITAdmin && tkt.assigned_to && parseInt(tkt.assigned_to) === parseInt(user?.id))
+              );
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => { setOpenDesktopMenu(null); setDrawerTicket(tkt); }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 border-none bg-transparent cursor-pointer"
+                  >
+                    <Eye size={13} className="text-slate-400" />
+                    Quick View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setOpenDesktopMenu(null); openViewDetails(tkt); }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 border-none bg-transparent cursor-pointer"
+                  >
+                    <MessageSquare size={13} className="text-slate-400" />
+                    Open Thread
+                  </button>
+                  {canAssignThis && (
+                    <button
+                      type="button"
+                      onClick={() => { setOpenDesktopMenu(null); openAssign(tkt); }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-blue-600 hover:bg-blue-50 border-none bg-transparent cursor-pointer"
+                    >
+                      <UserCheck size={13} className="text-blue-500" />
+                      Assign IT Admin
+                    </button>
+                  )}
+                  {canResolveThis && (
+                    <button
+                      type="button"
+                      onClick={() => { setOpenDesktopMenu(null); openResolve(tkt); }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50 border-none bg-transparent cursor-pointer"
+                    >
+                      <CheckCircle size={13} className="text-emerald-500" />
+                      Resolve Ticket
+                    </button>
+                  )}
+                  {canCloseThis && (
+                    <button
+                      type="button"
+                      onClick={() => { setOpenDesktopMenu(null); handleClose(tkt); }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 border-none bg-transparent cursor-pointer"
+                    >
+                      <X size={13} className="text-slate-400" />
+                      Close Ticket
+                    </button>
+                  )}
+                  {canCancelThis && (
+                    <>
+                      <div className="my-1 border-t border-slate-100" />
+                      <button
+                        type="button"
+                        onClick={() => { setOpenDesktopMenu(null); openCancel(tkt); }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50 border-none bg-transparent cursor-pointer"
+                      >
+                        <XCircle size={13} className="text-rose-500" />
+                        Cancel Ticket
+                      </button>
+                    </>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Slide-Over Ticket Details Drawer */}
+      {renderDrawerTicket && typeof document !== 'undefined' && createPortal(
+        <div className={`fixed inset-0 z-[500] flex justify-end ${drawerVisible ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+          <div
+            onClick={() => setDrawerTicket(null)}
+            className={`fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] transition-opacity duration-[380ms] ease-out ${
+              drawerVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          <aside
+            className={`relative z-10 flex h-full w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl transform transition-transform duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              drawerVisible ? 'translate-x-0' : 'translate-x-full'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-sm font-bold text-slate-900">Ticket Details</h3>
+                <span className="font-mono text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md">
+                  {renderDrawerTicket.ticket_no}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerTicket(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 border-none bg-transparent cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={renderDrawerTicket.status} />
+                  <span className="px-2 py-0.5 rounded text-xs font-semibold capitalize bg-slate-100 text-slate-700">
+                    {renderDrawerTicket.priority}
+                  </span>
+                  <span className="text-xs text-slate-400 ml-auto">
+                    {new Date(renderDrawerTicket.createdAt || renderDrawerTicket.created_at).toLocaleDateString()}
+                  </span>
+                </div>
+                <h2 className="mt-2.5 text-base font-bold text-slate-900 leading-snug">{renderDrawerTicket.title}</h2>
+              </div>
+
+              <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Category</span>
+                  <span className="font-semibold text-slate-800">{getCategoryLabel(renderDrawerTicket.category)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Raised By</span>
+                  <span className="font-semibold text-slate-800">{renderDrawerTicket.reporter?.name || '—'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Assignee</span>
+                  <span className="font-semibold text-slate-800">{renderDrawerTicket.assignee?.name || 'Unassigned'}</span>
+                </div>
+                {renderDrawerTicket.description && (
+                  <div className="pt-2 border-t border-slate-200/70">
+                    <span className="block text-slate-500 mb-1">Description</span>
+                    <p className="text-slate-700 leading-relaxed">{renderDrawerTicket.description}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Embedded Chat / Activity & Comments */}
+              <div className="flex-1 flex flex-col min-h-[240px]">
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <MessageSquare size={14} /> Activity &amp; Chat
+                  </h4>
+                  <span className="text-[10px] font-semibold text-slate-400">{comments.length} updates</span>
+                </div>
+                <div className="flex-1 max-h-[320px] overflow-y-auto space-y-3 bg-slate-50/70 p-3 rounded-xl border border-slate-200/80 flex flex-col">
+                  {comments.length === 0 ? (
+                    <p className="text-slate-400 text-xs italic text-center py-8">No messages yet. Start the conversation below.</p>
+                  ) : (
+                    comments.map((c) => {
+                      const isSystem = c.type !== 'comment';
+                      const isMe = parseInt(c.user_id) === parseInt(user?.id);
+                      return (
+                        <div key={c.id} className={`flex w-full ${isSystem ? 'justify-center my-1' : isMe ? 'justify-end' : 'justify-start'}`}>
+                          {isSystem ? (
+                            <div className="bg-slate-100 text-slate-500 rounded-full px-3 py-1 text-[10px] font-medium border border-slate-200 max-w-[92%] text-center">
+                              {c.message}{' '}
+                              <span className="text-[9px] text-slate-400 ml-1">
+                                • {new Date(c.createdAt || c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            </div>
+                          ) : isMe ? (
+                            <div className="flex flex-col items-end max-w-[85%]">
+                              <span className="text-[10px] text-slate-400 font-semibold mb-0.5 mr-1">You</span>
+                              <div className="bg-emerald-600 text-white rounded-2xl rounded-tr-none px-3.5 py-2 shadow-xs text-xs">
+                                <p className="leading-relaxed whitespace-pre-wrap break-words">{c.message}</p>
+                                <span className="text-[9px] text-emerald-100/80 mt-1 block text-right">
+                                  {new Date(c.createdAt || c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex gap-2 max-w-[85%] items-start">
+                              <div className="w-6 h-6 rounded-full bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center font-bold text-[10px] shrink-0 mt-4">
+                                {c.author?.name ? c.author.name[0].toUpperCase() : '?'}
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-[10px] text-slate-400 font-semibold mb-0.5 ml-1 truncate">
+                                  {c.author?.name || 'Unknown Agent'}
+                                </span>
+                                <div className="bg-white border border-slate-200 text-slate-800 rounded-2xl rounded-tl-none px-3.5 py-2 shadow-xs text-xs">
+                                  <p className="leading-relaxed whitespace-pre-wrap break-words">{c.message}</p>
+                                  <span className="text-[9px] text-slate-400 mt-1 block">
+                                    {new Date(c.createdAt || c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={drawerCommentsEndRef} />
+                </div>
+
+                {!['closed', 'cancelled'].includes(renderDrawerTicket.status) && (
+                  <form onSubmit={handleAddComment} className="mt-2.5 flex gap-2">
+                    <input
+                      placeholder="Type a message or update..."
+                      value={newComment}
+                      onChange={e => setNewComment(e.target.value)}
+                      className="w-full h-9 text-xs border border-slate-200 rounded-xl px-3.5 outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 text-slate-800 bg-white"
+                    />
+                    <button
+                      type="submit"
+                      className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white border-none cursor-pointer flex items-center justify-center transition-colors shadow-2xs shrink-0"
+                      title="Send message"
+                    >
+                      <Send size={14} />
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/90 px-5 py-3.5">
+              {!['closed', 'cancelled'].includes(renderDrawerTicket.status) &&
+                (isSuperAdminOrAdmin || (isLocationAdmin && (!renderDrawerTicket.assigned_to || ['pending', 'in_progress'].includes(renderDrawerTicket.status)))) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerTicket;
+                    setDrawerTicket(null);
+                    openAssign(target);
+                  }}
+                  className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/80 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <UserPlus size={14} />
+                  Assign
+                </button>
+              )}
+              {renderDrawerTicket.status === 'in_progress' &&
+                (isSuperAdminOrAdmin || (isITAdmin && parseInt(renderDrawerTicket.assigned_to) === parseInt(user?.id))) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerTicket;
+                    setDrawerTicket(null);
+                    openResolve(target);
+                  }}
+                  className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border-none bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <CheckCircle size={14} />
+                  Resolve
+                </button>
+              )}
+              {renderDrawerTicket.status === 'resolved' &&
+                (isSuperAdminOrAdmin || isLocationAdmin || parseInt(renderDrawerTicket.user_id) === parseInt(user?.id)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerTicket;
+                    setDrawerTicket(null);
+                    handleCloseTicket(target);
+                  }}
+                  className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border-none bg-[#0B1730] px-3 text-xs font-semibold text-white hover:bg-[#17284d] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <CheckCircle size={14} />
+                  Close Ticket
+                </button>
+              )}
+              {!['closed', 'cancelled'].includes(renderDrawerTicket.status) &&
+                (isSuperAdminOrAdmin || isLocationAdmin || (isITAdmin && renderDrawerTicket.assigned_to && parseInt(renderDrawerTicket.assigned_to) === parseInt(user?.id))) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerTicket;
+                    setDrawerTicket(null);
+                    openCancel(target);
+                  }}
+                  className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-100 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <XCircle size={14} />
+                  Cancel
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>,
+        document.body
+      )}
+    </>
   );
 }

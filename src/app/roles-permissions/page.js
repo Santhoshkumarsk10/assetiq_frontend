@@ -1,14 +1,16 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import AppLayout from '@/components/AppLayout';
-import AnimatedPageTitle from '@/components/AnimatedPageTitle';
 import Modal from '@/components/Modal';
+import SmoothTabs from '@/components/SmoothTabs';
+import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import PaginationBar from '@/components/PaginationBar';
+import { RolesListSkeleton } from '@/components/ListSkeleton';
 import SearchableSelect from '@/components/SearchableSelect';
 import { rolesApi } from '@/lib/api';
 import {
   Shield, Key, CheckSquare, Square, Save, RefreshCw, Plus, Pencil, Trash2, Search, X,
   Box, Users, MapPin, LifeBuoy, UserPlus, FileText, Bell, Activity, Settings, Cpu,
-  ChevronRight, ArrowLeft, Info, Lock, SlidersHorizontal
+  ChevronRight, ChevronDown, ArrowLeft, Info, Lock, SlidersHorizontal, RotateCcw, Check
 } from 'lucide-react';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
@@ -91,6 +93,7 @@ export default function RolesPermissionsPage() {
   const canDelete = permissions.includes('role.delete');
 
   const [activeTab, setActiveTab] = useState('roles'); // 'roles' or 'permissions'
+  const [rolesViewMode, setRolesViewMode] = useState('table'); // 'table' | 'cards' | 'split'
   const [roles, setRoles] = useState([]);
   const [allPermissions, setAllPermissions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -100,18 +103,28 @@ export default function RolesPermissionsPage() {
   const [selectedRoleId, setSelectedRoleId] = useState(null);
   const [showMobileDetail, setShowMobileDetail] = useState(false);
 
-  // Search input states
+  // Search & filter input states
   const [roleSearch, setRoleSearch] = useState('');
   const [rolePermSearch, setRolePermSearch] = useState('');
+  const [rolePermFilter, setRolePermFilter] = useState('all'); // 'all' | 'enabled' | 'disabled'
+  const [collapsedCategories, setCollapsedCategories] = useState({});
   const [modalRoleSearch, setModalRoleSearch] = useState('');
 
   // Track modified permissions locally per roleId: { roleId: [permissionIds] }
   const [rolePermissionsState, setRolePermissionsState] = useState({});
 
-  // Permissions tab search & pagination states
+  // Permissions tab search, view mode & pagination states
   const [permSearch, setPermSearch] = useState('');
+  const [permsViewMode, setPermsViewMode] = useState('table'); // 'table' | 'cards' | 'split'
+  const [splitSelectedPermId, setSplitSelectedPermId] = useState(null);
   const [permPage, setPermPage] = useState(1);
   const [permLimit, setPermLimit] = useState(10);
+
+  const handlePermsViewModeChange = (mode) => {
+    setPermsViewMode(mode);
+    setPermLimit(mode === 'cards' ? 8 : 10);
+    setPermPage(1);
+  };
 
   // Role Modal states
   const [showRoleModal, setShowRoleModal] = useState(false);
@@ -150,13 +163,13 @@ export default function RolesPermissionsPage() {
     setLoading(false);
   }, []);
 
-  // Load data when mounting or activeTab changes
+  // Load data once on mount (fetches both roles and permissions in one call)
   useEffect(() => {
     const timer = setTimeout(() => {
       loadData();
     }, 0);
     return () => clearTimeout(timer);
-  }, [activeTab, loadData]);
+  }, [loadData]);
 
   const handleTogglePermission = (roleId, permissionId) => {
     setRolePermissionsState(prev => {
@@ -172,6 +185,30 @@ export default function RolesPermissionsPage() {
     });
   };
 
+  const handleToggleCategory = (roleId, categoryPermIds, selectAll) => {
+    setRolePermissionsState(prev => {
+      const currentPerms = new Set(prev[roleId] || []);
+      if (selectAll) {
+        categoryPermIds.forEach(id => currentPerms.add(id));
+      } else {
+        categoryPermIds.forEach(id => currentPerms.delete(id));
+      }
+      return {
+        ...prev,
+        [roleId]: Array.from(currentPerms)
+      };
+    });
+  };
+
+  const handleDiscardChanges = (roleId) => {
+    const originalRole = roles.find(r => r.id === roleId);
+    if (!originalRole) return;
+    setRolePermissionsState(prev => ({
+      ...prev,
+      [roleId]: originalRole.permissions.map(p => p.id)
+    }));
+  };
+
   const handleSavePermissions = async (roleId, roleName) => {
     setSavingRoleId(roleId);
     try {
@@ -185,12 +222,21 @@ export default function RolesPermissionsPage() {
     setSavingRoleId(null);
   };
 
-  const hasChanges = (roleId) => {
+  const getRolePermissionDiff = (roleId) => {
     const originalRole = roles.find(r => r.id === roleId);
-    if (!originalRole) return false;
-    const originalIds = originalRole.permissions.map(p => p.id).sort().join(',');
-    const currentIds = (rolePermissionsState[roleId] || []).sort().join(',');
-    return originalIds !== currentIds;
+    if (!originalRole) return { added: 0, removed: 0 };
+    const originalSet = new Set(originalRole.permissions.map(p => p.id));
+    const currentSet = new Set(rolePermissionsState[roleId] || []);
+    let added = 0;
+    let removed = 0;
+    currentSet.forEach(id => { if (!originalSet.has(id)) added++; });
+    originalSet.forEach(id => { if (!currentSet.has(id)) removed++; });
+    return { added, removed };
+  };
+
+  const hasChanges = (roleId) => {
+    const { added, removed } = getRolePermissionDiff(roleId);
+    return added > 0 || removed > 0;
   };
 
   // Roles CRUD Handlers
@@ -325,6 +371,14 @@ export default function RolesPermissionsPage() {
     }
   };
 
+  const rolesByPermissionId = roles.reduce((acc, role) => {
+    (role.permissions || []).forEach(p => {
+      if (!acc[p.id]) acc[p.id] = [];
+      acc[p.id].push(role);
+    });
+    return acc;
+  }, {});
+
   const filteredPerms = allPermissions.filter(p =>
     p.name.toLowerCase().includes(permSearch.toLowerCase()) ||
     (p.description || '').toLowerCase().includes(permSearch.toLowerCase())
@@ -336,19 +390,6 @@ export default function RolesPermissionsPage() {
     (permPage - 1) * permLimit,
     permPage * permLimit
   );
-
-  const getVisiblePermPages = (current, total) => {
-    if (total <= 5) {
-      return Array.from({ length: total }, (_, i) => i + 1);
-    }
-    if (current <= 3) {
-      return [1, 2, 3, 4, 5];
-    }
-    if (current >= total - 2) {
-      return [total - 4, total - 3, total - 2, total - 1, total];
-    }
-    return [current - 2, current - 1, current, current + 1, current + 2];
-  };
 
   // Filters for role sidebar
   const filteredRoles = roles.filter(role =>
@@ -363,121 +404,186 @@ export default function RolesPermissionsPage() {
   );
 
   return (
-    <AppLayout>
-      {/* Premium Top Title & Actions */}
-      <div className="flex justify-between items-center gap-2 sm:gap-4 mb-4 sm:mb-6 pt-3 sm:pt-5">
-        <div className="min-w-0 flex-1">
-          <AnimatedPageTitle title={t('rolesPermissions') || 'Roles & Permissions'} className="!text-lg sm:!text-2xl md:!text-3xl whitespace-nowrap" />
-        </div>
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          {canAdd && (
+    <>
+      {/* 4-Card KPI Strip matching Users page */}
+      {(() => {
+        const coveragePct = roles.length > 0 && allPermissions.length > 0
+          ? Math.round((roles.reduce((acc, r) => acc + (rolePermissionsState[r.id]?.length || 0), 0) / (roles.length * allPermissions.length)) * 100)
+          : 0;
+        const fullAccessCount = roles.filter(
+          (r) => allPermissions.length > 0 && (rolePermissionsState[r.id]?.length || 0) === allPermissions.length
+        ).length;
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+            {/* KPI 1: Total Roles */}
             <button
-              className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-5 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs sm:shadow-sm hover:shadow-md transition-all duration-200 shrink-0 whitespace-nowrap"
-              onClick={activeTab === 'roles' ? openAddRole : openAddPerm}
-              title={activeTab === 'roles' ? 'Add Role' : 'Add Permission'}
+              type="button"
+              onClick={() => { setActiveTab('roles'); setSelectedRoleId(null); }}
+              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
+                activeTab === 'roles' ? 'border-blue-300 ring-1 ring-blue-100' : 'border-slate-200/90 hover:border-blue-300 hover:shadow-sm'
+              }`}
             >
-              <Plus size={18} className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] shrink-0" />
-              <span className="hidden sm:inline">{activeTab === 'roles' ? 'Add Role' : 'Add Permission'}</span>
-              <span className="sm:hidden">Add</span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Total Roles</p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">{roles.length}</p>
+                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">Access groups</span>
+                </div>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 transition group-hover:bg-blue-600 group-hover:text-white shrink-0">
+                <Shield size={19} strokeWidth={2.2} />
+              </div>
             </button>
-          )}
 
-          <button
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 sm:px-5 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold cursor-pointer border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-all duration-200 shrink-0 whitespace-nowrap shadow-2xs"
-            onClick={loadData}
-            disabled={loading}
-            title="Refresh"
-            aria-label="Refresh"
-          >
-            <RefreshCw size={16} className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${loading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-        </div>
-      </div>
+            {/* KPI 2: Total Permissions */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('permissions')}
+              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
+                activeTab === 'permissions' ? 'border-emerald-400 ring-1 ring-emerald-100' : 'border-slate-200/90 hover:border-emerald-300 hover:shadow-sm'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Total Permissions</p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">{allPermissions.length}</p>
+                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">Capabilities</span>
+                </div>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 transition group-hover:bg-emerald-600 group-hover:text-white shrink-0">
+                <Key size={19} strokeWidth={2.2} />
+              </div>
+            </button>
 
-      {/* Statistics Overview: Single Container */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs p-3 sm:p-5 mb-1.5 sm:mb-2">
-        <div className="grid grid-cols-3 divide-x divide-slate-100">
-          {/* Stat 1: Total Roles */}
-          <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 px-2 sm:px-5 py-1 text-center sm:text-left min-w-0">
-            <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-blue-50 text-blue-600 border border-blue-100/70 flex items-center justify-center shrink-0 shadow-2xs">
-              <Shield size={18} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
+            {/* KPI 3: Access Coverage */}
+            <div className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-xs">
+              <div className="flex items-center justify-between gap-2 w-full">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Access Coverage</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">{coveragePct}%</p>
+                  </div>
+                </div>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600 shrink-0">
+                  <Lock size={18} strokeWidth={2.2} />
+                </div>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-emerald-500 transition-all duration-300" style={{ width: `${coveragePct}%` }} />
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <span className="block text-[10px] sm:text-xs font-medium text-slate-500 truncate">Total Roles</span>
-              <div className="text-sm sm:text-2xl font-bold text-slate-900 tracking-tight leading-tight mt-0.5 sm:mt-1 font-mono">
-                {roles.length}
+
+            {/* KPI 4: Full Access Roles */}
+            <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3 text-left shadow-xs">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">Full Access</p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <p className="text-xl sm:text-2xl font-bold leading-none text-amber-600 font-mono">{fullAccessCount}</p>
+                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">Admin roles</span>
+                </div>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 shrink-0">
+                <Shield size={19} strokeWidth={2.2} />
               </div>
             </div>
           </div>
+        );
+      })()}
 
-          {/* Stat 2: Total Permissions */}
-          <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 px-2 sm:px-5 py-1 text-center sm:text-left min-w-0">
-            <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100/70 flex items-center justify-center shrink-0 shadow-2xs">
-              <Key size={18} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
+      {/* Main Unified Card matching Users page */}
+      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs flex-1 flex flex-col">
+        <SmoothTabs
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          className="mb-3"
+          tabs={[
+            { id: 'roles', label: 'Roles', count: roles.length },
+            { id: 'permissions', label: 'Permissions', count: allPermissions.length },
+          ]}
+          rightContent={
+            <div className="flex items-center gap-2">
+              {activeTab === 'roles' && !selectedRoleId && (
+                <div className="hidden md:flex items-center gap-2 bg-white border border-slate-200 rounded-xl h-9 px-3 w-56 lg:w-64 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
+                  <Search size={15} className="text-slate-400 shrink-0" />
+                  <input
+                    placeholder="Search roles..."
+                    value={roleSearch}
+                    maxLength={100}
+                    onChange={(e) => setRoleSearch(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''))}
+                    className="border-none bg-transparent outline-none text-xs text-slate-800 w-full placeholder-slate-400"
+                  />
+                  {roleSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setRoleSearch('')}
+                      className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer border-none bg-transparent p-0"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+              {activeTab === 'permissions' && (
+                <div className="hidden md:flex items-center gap-2 bg-white border border-slate-200 rounded-xl h-9 px-3 w-56 lg:w-64 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
+                  <Search size={15} className="text-slate-400 shrink-0" />
+                  <input
+                    placeholder="Search permissions..."
+                    value={permSearch}
+                    maxLength={100}
+                    onChange={(e) => {
+                      setPermSearch(e.target.value.replace(/[^a-zA-Z0-9\s:._-]/g, ''));
+                      setPermPage(1);
+                    }}
+                    className="border-none bg-transparent outline-none text-xs text-slate-800 w-full placeholder-slate-400"
+                  />
+                  {permSearch && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPermSearch('');
+                        setPermPage(1);
+                      }}
+                      className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer border-none bg-transparent p-0"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+              {activeTab === 'roles' && !selectedRoleId && (
+                <ViewModeSwitcher viewMode={rolesViewMode} onChange={setRolesViewMode} />
+              )}
+              {activeTab === 'permissions' && (
+                <ViewModeSwitcher viewMode={permsViewMode} onChange={handlePermsViewModeChange} />
+              )}
+              {canAdd && (
+                <button
+                  className="group inline-flex items-center justify-center h-9 px-2.5 hover:px-3.5 rounded-xl text-xs font-semibold cursor-pointer border-none bg-[#0B1730] hover:bg-[#17284d] text-white transition-all duration-300 ease-out shrink-0 whitespace-nowrap overflow-hidden shadow-xs"
+                  onClick={activeTab === 'roles' ? openAddRole : openAddPerm}
+                  aria-label={activeTab === 'roles' ? 'Add Role' : 'Add Permission'}
+                >
+                  <Plus size={17} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
+                  <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[140px] group-hover:opacity-100 group-hover:ml-1.5">
+                    {activeTab === 'roles' ? 'Add Role' : 'Add Permission'}
+                  </span>
+                </button>
+              )}
             </div>
-            <div className="min-w-0 flex-1">
-              <span className="block text-[10px] sm:text-xs font-medium text-slate-500 truncate">Total Permissions</span>
-              <div className="text-sm sm:text-2xl font-bold text-slate-900 tracking-tight leading-tight mt-0.5 sm:mt-1 font-mono">
-                {allPermissions.length}
-              </div>
-            </div>
-          </div>
-
-          {/* Stat 3: Access Coverage */}
-          <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 px-2 sm:px-5 py-1 text-center sm:text-left min-w-0">
-            <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-purple-50 text-purple-600 border border-purple-100/70 flex items-center justify-center shrink-0 shadow-2xs">
-              <Lock size={18} className="sm:w-5 sm:h-5" strokeWidth={2.2} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <span className="block text-[10px] sm:text-xs font-medium text-slate-500 truncate">Access Coverage</span>
-              <div className="text-sm sm:text-2xl font-bold text-slate-900 tracking-tight leading-tight mt-0.5 sm:mt-1 font-mono">
-                {roles.length > 0 && allPermissions.length > 0
-                  ? `${Math.round((roles.reduce((acc, r) => acc + (rolePermissionsState[r.id]?.length || 0), 0) / (roles.length * allPermissions.length)) * 100)}%`
-                  : '0%'
-                }
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Modern Segmented Control Tab */}
-      <div className="bg-slate-100/80 border border-slate-200/60 p-1 rounded-xl flex w-full gap-1 mb-1.5 sm:mb-2 shadow-3xs">
-        <button
-          className={`flex-1 flex items-center justify-center gap-2 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold transition-all duration-200 border-none cursor-pointer ${activeTab === 'roles'
-            ? "bg-white text-emerald-700 shadow-xs"
-            : "text-slate-500 hover:text-slate-800 bg-transparent"
-            }`}
-          onClick={() => setActiveTab('roles')}
-        >
-          <Shield size={15} />
-          Roles
-        </button>
-        <button
-          className={`flex-1 flex items-center justify-center gap-2 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold transition-all duration-200 border-none cursor-pointer ${activeTab === 'permissions'
-            ? "bg-white text-emerald-700 shadow-xs"
-            : "text-slate-500 hover:text-slate-800 bg-transparent"
-            }`}
-          onClick={() => setActiveTab('permissions')}
-        >
-          <Key size={15} />
-          Permissions
-        </button>
-      </div>
+          }
+        />
 
       {loading ? (
-        <div className="flex items-center justify-center p-16 text-slate-400 gap-3 text-sm">
-          <div className="w-6 h-6 border-2 border-slate-200 border-t-emerald-500 rounded-full animate-spin" /> Loading schema...
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs">
+          <RolesListSkeleton rows={5} />
         </div>
       ) : activeTab === 'roles' ? (
         !selectedRoleId ? (
           /* Default State: Full-Width Table matching Permissions tab */
-          <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-5 shadow-3xs mb-6 sm:mb-10">
-            <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3 items-center mb-2.5 sm:mb-3.5">
-              <div className="w-full sm:flex-1 relative">
-                <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-4 py-2.5">
-                  <Search size={18} className="text-slate-400 shrink-0" />
+          <div key="roles-table" className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-5 shadow-3xs mb-6 sm:mb-10 animate-tab-in">
+            <div className="flex md:hidden flex-col gap-2.5 items-center justify-between mb-2.5">
+              <div className="w-full relative">
+                <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl h-9 px-3.5">
+                  <Search size={16} className="text-slate-400 shrink-0" />
                   <input
                     placeholder="Search roles by name or description..."
                     value={roleSearch}
@@ -498,6 +604,7 @@ export default function RolesPermissionsPage() {
             </div>
 
             {/* Desktop Table View */}
+            {rolesViewMode === 'table' && (
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full border-collapse">
                 <thead>
@@ -512,6 +619,15 @@ export default function RolesPermissionsPage() {
                   {filteredRoles.map(role => {
                     const isModified = hasChanges(role.id);
                     const assignedCount = rolePermissionsState[role.id]?.length || 0;
+                    const totalPermsCount = allPermissions.length || 0;
+                    const pct = totalPermsCount > 0 ? Math.round((assignedCount / totalPermsCount) * 100) : 0;
+                    const coverageStyle = pct === 100
+                      ? { pill: 'bg-emerald-50 text-emerald-700 border-emerald-200', bar: 'bg-emerald-500' }
+                      : pct >= 50
+                        ? { pill: 'bg-blue-50 text-blue-700 border-blue-200', bar: 'bg-blue-500' }
+                        : pct > 0
+                          ? { pill: 'bg-amber-50 text-amber-700 border-amber-200', bar: 'bg-amber-500' }
+                          : { pill: 'bg-slate-50 text-slate-500 border-slate-200', bar: 'bg-slate-300' };
 
                     return (
                       <tr
@@ -520,18 +636,21 @@ export default function RolesPermissionsPage() {
                           setSelectedRoleId(role.id);
                           setShowMobileDetail(true);
                         }}
-                        className="hover:bg-slate-50/70 border-b border-slate-100 cursor-pointer transition-colors"
+                        className="group hover:bg-emerald-50/30 border-b border-slate-100 cursor-pointer transition-colors"
                       >
                         <td className="px-4 py-3.5 align-middle">
                           <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+                            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
                               <Shield size={16} />
                             </div>
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="text-xs font-semibold text-slate-800">{role.name}</span>
+                                <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-emerald-800 transition-colors">{role.name}</span>
                                 {isModified && (
-                                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" title="Unsaved changes" />
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-700">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                                    Unsaved
+                                  </span>
                                 )}
                               </div>
                               <span className="text-[10px] font-medium text-slate-400 block">ID: {role.id}</span>
@@ -542,63 +661,201 @@ export default function RolesPermissionsPage() {
                           {role.description || '—'}
                         </td>
                         <td className="px-4 py-3.5 align-middle">
-                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-250/60 inline-flex items-center gap-1">
-                            <Key size={10} />
-                            {assignedCount} / {allPermissions.length}
-                          </span>
+                          <div className="flex items-center gap-2.5">
+                            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 font-mono ${coverageStyle.pill}`}>
+                              <Key size={10} />
+                              {assignedCount} / {totalPermsCount}
+                            </span>
+                            <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden hidden lg:block">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${coverageStyle.bar}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-medium text-slate-400 font-mono hidden xl:inline">{pct}%</span>
+                          </div>
                         </td>
-                        <td className="px-4 py-3.5 text-xs align-middle text-right space-x-1">
-                          <button
-                            type="button"
-                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-450 hover:bg-slate-100 hover:text-slate-800 transition-colors"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedRoleId(role.id);
-                              setShowMobileDetail(true);
-                            }}
-                            title="Permissions"
-                            aria-label="Permissions"
-                          >
-                            <SlidersHorizontal size={15} />
-                          </button>
-                          {canEdit && (
+                        <td className="px-4 py-3.5 text-xs align-middle text-right">
+                          <div className="inline-flex items-center justify-end gap-1">
                             <button
-                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-450 hover:bg-slate-100 hover:text-slate-800 transition-colors"
+                              type="button"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 text-xs font-semibold cursor-pointer transition-all shadow-2xs"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                openEditRole(role);
+                                setSelectedRoleId(role.id);
+                                setShowMobileDetail(true);
                               }}
-                              title="Edit"
+                              title="Configure Permissions"
+                              aria-label="Configure Permissions"
                             >
-                              <Pencil size={15} />
+                              <SlidersHorizontal size={13} />
+                              <span>Manage</span>
                             </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteRole(role.id, role.name);
-                              }}
-                              title="Delete"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          )}
+                            {canEdit && (
+                              <button
+                                className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-450 hover:bg-slate-100 hover:text-slate-800 transition-colors"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditRole(role);
+                                }}
+                                title="Edit Role"
+                              >
+                                <Pencil size={15} />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteRole(role.id, role.name);
+                                }}
+                                title="Delete Role"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
                   })}
                   {filteredRoles.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="text-center py-8 text-xs text-slate-400">
-                        No roles found matching &quot;{roleSearch}&quot;
+                      <td colSpan={4} className="text-center py-10 text-xs text-slate-400">
+                        <div className="flex flex-col items-center gap-2">
+                          <span>No roles found matching &quot;{roleSearch}&quot;</span>
+                          {roleSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setRoleSearch('')}
+                              className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer border-none transition-colors"
+                            >
+                              Clear search
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+            )}
+
+            {/* Desktop Cards View */}
+            {rolesViewMode === 'cards' && (
+              <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 py-1">
+                {filteredRoles.map((role) => {
+                  const assignedCount = rolePermissionsState[role.id]?.length || 0;
+                  const totalPermsCount = allPermissions.length || 0;
+                  const pct = totalPermsCount > 0 ? Math.round((assignedCount / totalPermsCount) * 100) : 0;
+                  return (
+                    <div
+                      key={role.id}
+                      onClick={() => {
+                        setSelectedRoleId(role.id);
+                        setShowMobileDetail(true);
+                      }}
+                      className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
+                          <Shield size={16} />
+                        </div>
+                        <span className="text-[10.5px] font-bold font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          {assignedCount} / {totalPermsCount}
+                        </span>
+                      </div>
+                      <h4 className="mt-3 text-sm font-bold text-slate-900 group-hover:text-[#059669] truncate">
+                        {role.name}
+                      </h4>
+                      <p className="mt-1 text-xs text-slate-500 line-clamp-2 flex-1">
+                        {role.description || '—'}
+                      </p>
+                      <div className="mt-3 pt-3 border-t border-slate-100">
+                        <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400 mb-1">
+                          <span>Coverage</span>
+                          <span>{pct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Desktop Split View */}
+            {rolesViewMode === 'split' && (() => {
+              const activeRole = filteredRoles.find((r) => r.id === selectedRoleId) || filteredRoles[0];
+              const assignedCount = activeRole ? (rolePermissionsState[activeRole.id]?.length || 0) : 0;
+              const totalPermsCount = allPermissions.length || 0;
+              const pct = totalPermsCount > 0 ? Math.round((assignedCount / totalPermsCount) * 100) : 0;
+              return (
+                <div className="hidden md:grid grid-cols-12 divide-x divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white min-h-[380px]">
+                  <div className="col-span-5 xl:col-span-4 divide-y divide-slate-100 overflow-y-auto">
+                    {filteredRoles.map((role) => {
+                      const isSel = activeRole?.id === role.id;
+                      return (
+                        <button
+                          key={role.id}
+                          type="button"
+                          onClick={() => setSelectedRoleId(role.id)}
+                          className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition border-y-0 border-r-0 cursor-pointer ${
+                            isSel
+                              ? 'bg-emerald-50/70 border-l-[3px] border-l-[#059669]'
+                              : 'bg-white border-l-[3px] border-l-transparent hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className="truncate block text-xs font-bold text-slate-900">{role.name}</span>
+                            <p className="truncate text-[11px] text-slate-500 mt-0.5">{role.description || '—'}</p>
+                          </div>
+                          <span className="text-[10px] font-mono font-bold text-slate-500 shrink-0">
+                            {rolePermissionsState[role.id]?.length || 0}/{totalPermsCount}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="col-span-7 xl:col-span-8 bg-slate-50/50 p-5">
+                    {activeRole && (
+                      <div className="space-y-4">
+                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs flex items-center justify-between gap-3">
+                          <div>
+                            <h3 className="text-base font-bold text-slate-900">{activeRole.name}</h3>
+                            <p className="text-xs text-slate-500 mt-0.5">{activeRole.description || 'No description'}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedRoleId(activeRole.id);
+                              setRolesViewMode('table');
+                            }}
+                            className="rounded-xl bg-[#0B1730] px-4 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                          >
+                            Manage Permissions
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Assigned Permissions</span>
+                            <p className="mt-1 text-lg font-bold font-mono text-slate-900">{assignedCount} / {totalPermsCount}</p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Access Coverage</span>
+                            <p className="mt-1 text-lg font-bold font-mono text-emerald-600">{pct}%</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Mobile Cards View */}
             <div className="block md:hidden space-y-2.5">
@@ -784,14 +1041,23 @@ export default function RolesPermissionsPage() {
                 if (!role) return null;
 
                 const isModified = hasChanges(role.id);
+                const { added, removed } = getRolePermissionDiff(role.id);
                 const isSaving = savingRoleId === role.id;
                 const currentPerms = rolePermissionsState[role.id] || [];
+                const enabledTotal = currentPerms.length;
+                const disabledTotal = Math.max(allPermissions.length - enabledTotal, 0);
 
                 // Filter permissions to assign on this side
-                const filteredAllPermissionsForRole = allPermissions.filter(p =>
-                  p.name.toLowerCase().includes(rolePermSearch.toLowerCase()) ||
-                  (p.description || '').toLowerCase().includes(rolePermSearch.toLowerCase())
-                );
+                const filteredAllPermissionsForRole = allPermissions.filter(p => {
+                  const matchesSearch =
+                    p.name.toLowerCase().includes(rolePermSearch.toLowerCase()) ||
+                    (p.description || '').toLowerCase().includes(rolePermSearch.toLowerCase());
+                  if (!matchesSearch) return false;
+                  const isAssigned = currentPerms.includes(p.id);
+                  if (rolePermFilter === 'enabled') return isAssigned;
+                  if (rolePermFilter === 'disabled') return !isAssigned;
+                  return true;
+                });
 
                 // Group filtered permissions by prefix
                 const grouped = groupPermissions(filteredAllPermissionsForRole);
@@ -815,6 +1081,9 @@ export default function RolesPermissionsPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                             <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">{role.name}</h2>
+                            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 font-mono shrink-0">
+                              {enabledTotal} / {allPermissions.length}
+                            </span>
                             <div className="flex items-center gap-0.5 shrink-0">
                               {canEdit && (
                                 <button className="w-7 h-7 flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-400 hover:bg-slate-100 hover:text-slate-800 transition-colors" onClick={() => openEditRole(role)} title="Edit Role Name/Desc">
@@ -832,7 +1101,19 @@ export default function RolesPermissionsPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        {canEdit && isModified && (
+                          <button
+                            type="button"
+                            onClick={() => handleDiscardChanges(role.id)}
+                            disabled={isSaving}
+                            title="Discard unsaved changes"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition-colors shrink-0"
+                          >
+                            <RotateCcw size={13} className="shrink-0" />
+                            <span className="hidden sm:inline">Discard</span>
+                          </button>
+                        )}
                         {canEdit && (
                           <button
                             className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs font-semibold border transition-all duration-200 shrink-0 whitespace-nowrap ${isModified
@@ -853,29 +1134,56 @@ export default function RolesPermissionsPage() {
                     {/* Scopes Section */}
                     <div className="p-3.5 sm:p-5 overflow-y-auto max-h-[580px] space-y-4 flex-1 custom-scrollbar">
 
-                      {/* Assign Permission Side Search Option */}
-                      <div className="relative flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
-                        <Search size={16} className="text-slate-450 shrink-0" />
-                        <input
-                          placeholder="Search permissions to assign..."
-                          value={rolePermSearch}
-                          maxLength={100}
-                          onChange={(e) => setRolePermSearch(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''))}
-                          className="border-none bg-transparent outline-none text-xs text-slate-800 w-full placeholder-slate-400"
-                        />
-                        {rolePermSearch && (
-                          <button onClick={() => setRolePermSearch('')} className="text-slate-400 hover:text-slate-650 cursor-pointer border-none bg-transparent flex items-center">
-                            <X size={14} />
-                          </button>
-                        )}
+                      {/* Assign Permission Search & Filter Bar */}
+                      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+                        <div className="flex-1 relative flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 transition-all">
+                          <Search size={16} className="text-slate-450 shrink-0" />
+                          <input
+                            placeholder="Search permissions (e.g. asset.add, role)..."
+                            value={rolePermSearch}
+                            maxLength={100}
+                            onChange={(e) => setRolePermSearch(e.target.value.replace(/[^a-zA-Z0-9\s:._-]/g, ''))}
+                            className="border-none bg-transparent outline-none text-xs text-slate-800 w-full placeholder-slate-400"
+                          />
+                          {rolePermSearch && (
+                            <button onClick={() => setRolePermSearch('')} className="text-slate-400 hover:text-slate-650 cursor-pointer border-none bg-transparent flex items-center">
+                              <X size={14} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70 shrink-0 self-start sm:self-auto">
+                          {[
+                            { id: 'all', label: `All (${allPermissions.length})` },
+                            { id: 'enabled', label: `Enabled (${enabledTotal})` },
+                            { id: 'disabled', label: `Disabled (${disabledTotal})` }
+                          ].map(tab => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setRolePermFilter(tab.id)}
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer border-none transition-all whitespace-nowrap ${rolePermFilter === tab.id
+                                ? 'bg-white text-emerald-700 shadow-2xs'
+                                : 'bg-transparent text-slate-500 hover:text-slate-800'
+                                }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
                       {isModified && (
-                        <div className="bg-amber-50/60 border border-amber-200/60 rounded-xl p-3 flex items-start gap-2 text-xs text-amber-900">
-                          <Info className="shrink-0 text-amber-600 mt-0.5" size={15} />
-                          <div>
-                            <span className="font-semibold">Unsaved configuration changes!</span> Make sure to click <span className="font-semibold">Save</span> at the top to commit your permissions modification.
+                        <div className="bg-amber-50/70 border border-amber-200/70 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                          <div className="flex items-center gap-2">
+                            <Info className="shrink-0 text-amber-600" size={15} />
+                            <span>
+                              <span className="font-semibold">Unsaved changes:</span>{' '}
+                              {added > 0 && <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono text-[11px] font-semibold mr-1">+{added} added</span>}
+                              {removed > 0 && <span className="inline-block px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-mono text-[11px] font-semibold">-{removed} removed</span>}
+                            </span>
                           </div>
+                          <span className="text-[11px] text-amber-700">Click <strong>Save Changes</strong> to apply.</span>
                         </div>
                       )}
 
@@ -884,56 +1192,123 @@ export default function RolesPermissionsPage() {
                         const CategoryIcon = category.icon;
                         const perms = grouped[prefix];
                         const colorClasses = getCategoryColor(category.color);
+                        const categoryPermIds = perms.map(p => p.id);
+                        const categoryEnabledCount = perms.filter(p => currentPerms.includes(p.id)).length;
+                        const allCategorySelected = perms.length > 0 && categoryEnabledCount === perms.length;
+                        const isCollapsed = !!collapsedCategories[prefix];
 
                         return (
-                          <div key={prefix} className="border border-slate-100 rounded-xl p-3 sm:p-4 bg-slate-50/20">
-                            <div className="flex items-center gap-2.5 mb-3 pb-2 border-b border-slate-100/60">
-                              <div className={`p-1.5 rounded-lg border ${colorClasses}`}>
-                                <CategoryIcon size={16} />
-                              </div>
-                              <div>
-                                <h4 className="text-xs font-bold text-slate-900">{category.title}</h4>
-                                <span className="text-[10px] text-slate-400">Prefix: <span className="font-mono text-slate-500">{prefix}</span></span>
+                          <div key={prefix} className="border border-slate-200/80 rounded-xl p-3 sm:p-4 bg-slate-50/30">
+                            <div className={`flex items-center justify-between gap-2 ${isCollapsed ? '' : 'mb-3 pb-2.5 border-b border-slate-200/60'}`}>
+                              <button
+                                type="button"
+                                onClick={() => setCollapsedCategories(prev => ({ ...prev, [prefix]: !prev[prefix] }))}
+                                className="flex items-center gap-2.5 bg-transparent border-none p-0 cursor-pointer text-left min-w-0 flex-1"
+                              >
+                                <div className={`p-1.5 rounded-lg border shrink-0 ${colorClasses}`}>
+                                  <CategoryIcon size={16} />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <h4 className="text-xs font-bold text-slate-900 truncate">{category.title}</h4>
+                                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${allCategorySelected
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : categoryEnabledCount > 0
+                                        ? 'bg-blue-100 text-blue-700'
+                                        : 'bg-slate-200/70 text-slate-500'
+                                      }`}>
+                                      {categoryEnabledCount} / {perms.length}
+                                    </span>
+                                  </div>
+                                  <span className="text-[10px] text-slate-400 block">Prefix: <span className="font-mono text-slate-500">{prefix}</span></span>
+                                </div>
+                              </button>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleCategory(role.id, categoryPermIds, !allCategorySelected)}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${allCategorySelected
+                                      ? 'bg-white border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                                      : 'bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                                      }`}
+                                  >
+                                    {allCategorySelected ? (
+                                      <>
+                                        <X size={12} />
+                                        <span>Clear</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Check size={12} />
+                                        <span>Select all</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setCollapsedCategories(prev => ({ ...prev, [prefix]: !prev[prefix] }))}
+                                  className="w-7 h-7 rounded-lg border border-transparent hover:bg-slate-200/60 flex items-center justify-center text-slate-500 cursor-pointer bg-transparent transition-colors"
+                                  title={isCollapsed ? 'Expand module' : 'Collapse module'}
+                                >
+                                  {isCollapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                                </button>
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
-                              {perms.map(perm => {
-                                const isAssigned = currentPerms.includes(perm.id);
-                                return (
-                                  <div
-                                    key={perm.id}
-                                    onClick={() => canEdit && handleTogglePermission(role.id, perm.id)}
-                                    className={`flex items-center justify-between p-2.5 sm:p-3 rounded-xl border transition-all duration-150 cursor-pointer select-none ${isAssigned
-                                      ? 'bg-white border-[#181236]/20 shadow-3xs ring-1 ring-[#181236]/5'
-                                      : 'bg-white border-slate-200 hover:border-slate-300'
-                                      }`}
-                                  >
-                                    <div className="flex flex-col gap-0.5 pr-2 min-w-0 flex-1">
-                                      <span className="text-xs font-semibold text-slate-800 font-mono tracking-tight truncate">{perm.name}</span>
-                                      <span className="text-[10px] text-slate-500 truncate">{perm.description || 'No description'}</span>
-                                    </div>
+                            {!isCollapsed && (
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                                {perms.map(perm => {
+                                  const isAssigned = currentPerms.includes(perm.id);
+                                  return (
                                     <div
-                                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ease-in-out ${isAssigned
-                                        ? 'bg-[#181236]'
-                                        : 'bg-slate-200 hover:bg-slate-300'
+                                      key={perm.id}
+                                      onClick={() => canEdit && handleTogglePermission(role.id, perm.id)}
+                                      className={`flex items-center justify-between p-2.5 sm:p-3 rounded-xl border transition-all duration-150 cursor-pointer select-none ${isAssigned
+                                        ? 'bg-white border-[#181236]/20 shadow-3xs ring-1 ring-[#181236]/5'
+                                        : 'bg-white border-slate-200 hover:border-slate-300'
                                         }`}
                                     >
-                                      <span
-                                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition-transform duration-200 ease-in-out ${isAssigned ? 'translate-x-5' : 'translate-x-0'
+                                      <div className="flex flex-col gap-0.5 pr-2 min-w-0 flex-1">
+                                        <span className="text-xs font-semibold text-slate-800 font-mono tracking-tight truncate">{perm.name}</span>
+                                        <span className="text-[10px] text-slate-500 truncate">{perm.description || 'No description'}</span>
+                                      </div>
+                                      <div
+                                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ease-in-out ${isAssigned
+                                          ? 'bg-[#181236]'
+                                          : 'bg-slate-200 hover:bg-slate-300'
                                           }`}
-                                      />
+                                      >
+                                        <span
+                                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition-transform duration-200 ease-in-out ${isAssigned ? 'translate-x-5' : 'translate-x-0'
+                                            }`}
+                                        />
+                                      </div>
                                     </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
                       {Object.keys(grouped).length === 0 && (
-                        <div className="text-center py-10 text-xs text-slate-400">
-                          No permissions match your search query.
+                        <div className="text-center py-10 text-xs text-slate-400 flex flex-col items-center gap-2">
+                          <span>No permissions match your current filter.</span>
+                          {(rolePermSearch || rolePermFilter !== 'all') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRolePermSearch('');
+                                setRolePermFilter('all');
+                              }}
+                              className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer border-none transition-colors"
+                            >
+                              Reset filters
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -944,140 +1319,278 @@ export default function RolesPermissionsPage() {
           </div>
         )
       ) : (
-        <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-5 shadow-3xs">
-          {/* Desktop Filter Row */}
-          <div className="hidden md:flex gap-3 items-center mb-4">
-            <div className="flex-1 relative">
-              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-2xs">
-                <Search size={18} className="text-slate-400 shrink-0" />
-                <input
-                  placeholder="Search permissions by scope name or description..."
-                  value={permSearch}
-                  maxLength={100}
-                  onChange={(e) => {
-                    setPermSearch(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''));
-                    setPermPage(1);
-                  }}
-                  className="border-none bg-transparent outline-none text-sm text-slate-800 w-full placeholder-slate-400"
-                />
-                {permSearch && (
-                  <button
-                    onClick={() => {
-                      setPermSearch('');
-                      setPermPage(1);
-                    }}
-                    className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer border-none bg-transparent"
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
-            </div>
-            <SearchableSelect
-              options={[
-                { value: 5, label: "5 per page" },
-                { value: 10, label: "10 per page" },
-                { value: 20, label: "20 per page" },
-                { value: 50, label: "50 per page" }
-              ]}
-              value={permLimit}
-              onChange={val => {
-                setPermLimit(val);
-                setPermPage(1);
-              }}
-              className="w-[150px]"
-            />
-          </div>
-
-          {/* Mobile Filter & Search Bar */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-5 shadow-3xs flex-1 flex flex-col">
+          {/* Mobile Search Bar */}
           <div className="block md:hidden mb-3">
-            <div className="flex items-center gap-2">
-              <div className="flex-1 relative">
-                <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-2xs">
-                  <Search size={16} className="text-slate-400 shrink-0" />
-                  <input
-                    placeholder="Search permissions..."
-                    value={permSearch}
-                    maxLength={100}
-                    onChange={(e) => {
-                      setPermSearch(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''));
-                      setPermPage(1);
-                    }}
-                    className="border-none bg-transparent outline-none text-xs text-slate-800 w-full placeholder-slate-400"
-                  />
-                  {permSearch && (
-                    <button
-                      onClick={() => {
-                        setPermSearch('');
-                        setPermPage(1);
-                      }}
-                      className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer border-none bg-transparent p-0.5 rounded"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="w-[125px] shrink-0">
-                <SearchableSelect
-                  options={[
-                    { value: 5, label: "5 per page" },
-                    { value: 10, label: "10 per page" },
-                    { value: 20, label: "20 per page" },
-                    { value: 50, label: "50 per page" }
-                  ]}
-                  value={permLimit}
-                  onChange={val => {
-                    setPermLimit(val);
+            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl h-9 px-3 shadow-2xs">
+              <Search size={16} className="text-slate-400 shrink-0" />
+              <input
+                placeholder="Search permissions..."
+                value={permSearch}
+                maxLength={100}
+                onChange={(e) => {
+                  setPermSearch(e.target.value.replace(/[^a-zA-Z0-9\s:._-]/g, ''));
+                  setPermPage(1);
+                }}
+                className="border-none bg-transparent outline-none text-xs text-slate-800 w-full placeholder-slate-400"
+              />
+              {permSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPermSearch('');
                     setPermPage(1);
                   }}
-                />
-              </div>
+                  className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer border-none bg-transparent p-0.5 rounded"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
           </div>
 
           {/* Desktop Table View */}
-          <div className="hidden md:block overflow-x-auto">
+          {permsViewMode === 'table' && (
+          <div className="hidden md:block overflow-x-auto flex-1">
             <table className="w-full border-collapse">
               <thead>
                 <tr className="border-b border-slate-200">
                   <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Permission Scope Name</th>
                   <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Description</th>
+                  <th className="text-left px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Assigned Roles</th>
                   <th className="text-right px-4 py-3 text-xs font-bold text-slate-400 uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {displayedPerms.map(perm => (
-                  <tr key={perm.id} className="hover:bg-slate-50/50 border-b border-slate-100">
-                    <td className="px-4 py-3.5 align-middle">
-                      <div className="flex items-center gap-2.5">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-md text-[9px] font-bold uppercase border tracking-wider ${getCategoryBadgeClass(perm.name)}`}>
-                          {perm.name.match(/^([a-zA-Z0-9_-]+)[.:_]/)?.[1] || 'general'}
-                        </span>
-                        <span className="text-xs font-semibold text-slate-800 font-mono">{perm.name}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-slate-500 align-middle leading-relaxed">{perm.description || '—'}</td>
-                    <td className="px-4 py-3.5 text-xs align-middle text-right space-x-1">
-                      {canEdit && (
-                        <button className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-450 hover:bg-slate-100 hover:text-slate-800 transition-colors" onClick={() => openEditPerm(perm)} title="Edit"><Pencil size={15} /></button>
-                      )}
-                      {canDelete && (
-                        <button className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors" onClick={() => handleDeletePermission(perm.id, perm.name)} title="Delete"><Trash2 size={15} /></button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {displayedPerms.map(perm => {
+                  const assignedRoles = rolesByPermissionId[perm.id] || [];
+                  return (
+                    <tr key={perm.id} className="hover:bg-slate-50/50 border-b border-slate-100">
+                      <td className="px-4 py-3.5 align-middle">
+                        <div className="flex items-center gap-2.5">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-md text-[9px] font-bold uppercase border tracking-wider ${getCategoryBadgeClass(perm.name)}`}>
+                            {perm.name.match(/^([a-zA-Z0-9_-]+)[.:_]/)?.[1] || 'general'}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-800 font-mono">{perm.name}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-slate-500 align-middle leading-relaxed">{perm.description || '—'}</td>
+                      <td className="px-4 py-3.5 align-middle">
+                        {assignedRoles.length === 0 ? (
+                          <span className="text-[11px] text-slate-400 italic">Unassigned</span>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {assignedRoles.slice(0, 2).map(r => (
+                              <span key={r.id} className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80">
+                                {r.name}
+                              </span>
+                            ))}
+                            {assignedRoles.length > 2 && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70" title={assignedRoles.slice(2).map(r => r.name).join(', ')}>
+                                +{assignedRoles.length - 2} more
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-xs align-middle text-right space-x-1">
+                        {canEdit && (
+                          <button className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-450 hover:bg-slate-100 hover:text-slate-800 transition-colors" onClick={() => openEditPerm(perm)} title="Edit"><Pencil size={15} /></button>
+                        )}
+                        {canDelete && (
+                          <button className="w-8 h-8 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors" onClick={() => handleDeletePermission(perm.id, perm.name)} title="Delete"><Trash2 size={15} /></button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
                 {displayedPerms.length === 0 && (
                   <tr>
-                    <td colSpan={3} className="text-center py-8 text-xs text-slate-400">
-                      No permissions found matching &quot;{permSearch}&quot;
+                    <td colSpan={4} className="text-center py-10 text-xs text-slate-400">
+                      <div className="flex flex-col items-center gap-2">
+                        <span>No permissions found matching your search.</span>
+                        {permSearch && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPermSearch('');
+                              setPermPage(1);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer border-none transition-colors"
+                          >
+                            Reset search
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
+          )}
+
+          {/* Desktop Cards View */}
+          {permsViewMode === 'cards' && (
+            <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 py-1 flex-1 content-start">
+              {displayedPerms.map((perm) => {
+                const assignedRoles = rolesByPermissionId[perm.id] || [];
+                return (
+                  <div
+                    key={perm.id}
+                    className="group flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className={`inline-block px-2.5 py-0.5 rounded-md text-[9px] font-bold uppercase border tracking-wider ${getCategoryBadgeClass(perm.name)}`}>
+                        {perm.name.match(/^([a-zA-Z0-9_-]+)[.:_]/)?.[1] || 'general'}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => openEditPerm(perm)}
+                            className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800 cursor-pointer transition-colors"
+                            title="Edit"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePermission(perm.id, perm.name)}
+                            className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-rose-100 bg-rose-50/60 text-rose-500 hover:bg-rose-100 hover:text-rose-700 cursor-pointer transition-colors"
+                            title="Delete"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <h4 className="mt-2.5 text-xs font-bold text-slate-900 font-mono truncate">{perm.name}</h4>
+                    <p className="mt-1 text-xs text-slate-500 line-clamp-2 flex-1 leading-relaxed">{perm.description || '—'}</p>
+                    <div className="mt-3 pt-2.5 border-t border-slate-100">
+                      {assignedRoles.length === 0 ? (
+                        <span className="text-[11px] text-slate-400 italic">Unassigned</span>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {assignedRoles.slice(0, 2).map(r => (
+                            <span key={r.id} className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80">
+                              {r.name}
+                            </span>
+                          ))}
+                          {assignedRoles.length > 2 && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                              +{assignedRoles.length - 2} more
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {displayedPerms.length === 0 && (
+                <div className="col-span-full text-center py-10 text-xs text-slate-400">
+                  No permissions found matching &quot;{permSearch}&quot;
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Desktop Split View */}
+          {permsViewMode === 'split' && (() => {
+            const activePerm = displayedPerms.find((p) => p.id === splitSelectedPermId) || displayedPerms[0];
+            const activeAssignedRoles = activePerm ? (rolesByPermissionId[activePerm.id] || []) : [];
+            return (
+              <div className="hidden md:grid grid-cols-12 divide-x divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white flex-1 min-h-[380px]">
+                <div className="col-span-5 xl:col-span-4 h-full divide-y divide-slate-100 overflow-y-auto">
+                  {displayedPerms.map((perm) => {
+                    const isSel = activePerm?.id === perm.id;
+                    return (
+                      <button
+                        key={perm.id}
+                        type="button"
+                        onClick={() => setSplitSelectedPermId(perm.id)}
+                        className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition border-y-0 border-r-0 cursor-pointer ${
+                          isSel
+                            ? 'bg-emerald-50/70 border-l-[3px] border-l-[#059669]'
+                            : 'bg-white border-l-[3px] border-l-transparent hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <span className="truncate block text-xs font-bold font-mono text-slate-900">{perm.name}</span>
+                          <p className="truncate text-[11px] text-slate-500 mt-0.5">{perm.description || '—'}</p>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase border tracking-wider shrink-0 ${getCategoryBadgeClass(perm.name)}`}>
+                          {perm.name.match(/^([a-zA-Z0-9_-]+)[.:_]/)?.[1] || 'general'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {displayedPerms.length === 0 && (
+                    <div className="p-8 text-center text-xs text-slate-400">No permissions found</div>
+                  )}
+                </div>
+                <div className="col-span-7 xl:col-span-8 bg-slate-50/50 p-5">
+                  {activePerm ? (
+                    <div className="space-y-4">
+                      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-md text-[9px] font-bold uppercase border tracking-wider ${getCategoryBadgeClass(activePerm.name)}`}>
+                            {activePerm.name.match(/^([a-zA-Z0-9_-]+)[.:_]/)?.[1] || 'general'}
+                          </span>
+                          <h3 className="text-base font-bold font-mono text-slate-900 mt-2">{activePerm.name}</h3>
+                          <p className="text-xs text-slate-500 mt-1">{activePerm.description || 'No description provided'}</p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditPerm(activePerm)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            >
+                              <Pencil size={13} /> Edit
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePermission(activePerm.id, activePerm.name)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                            >
+                              <Trash2 size={13} /> Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                          Assigned Roles ({activeAssignedRoles.length})
+                        </h4>
+                        {activeAssignedRoles.length === 0 ? (
+                          <p className="text-xs text-slate-400 italic">This permission is currently unassigned.</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            {activeAssignedRoles.map((r) => (
+                              <span key={r.id} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                <Shield size={12} /> {r.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                      Select a permission to inspect
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Mobile Cards View */}
           <div className="block md:hidden space-y-2.5">
@@ -1112,74 +1625,22 @@ export default function RolesPermissionsPage() {
             )}
           </div>
 
-          {/* Desktop Pagination Controls */}
-          {totalPermPages > 1 && (
-            <div className="hidden md:flex justify-between items-center mt-5 pt-4 border-t border-slate-200">
-              <div className="text-xs sm:text-sm text-slate-500 font-medium">
-                Showing <span className="font-semibold text-slate-700">{Math.min((permPage - 1) * permLimit + 1, filteredPerms.length)}</span> to{" "}
-                <span className="font-semibold text-slate-700">{Math.min(permPage * permLimit, filteredPerms.length)}</span> of{" "}
-                <span className="font-semibold text-slate-700">{filteredPerms.length}</span> entries
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  onClick={() => setPermPage(p => Math.max(p - 1, 1))}
-                  disabled={permPage === 1}
-                >
-                  Previous
-                </button>
-                {getVisiblePermPages(permPage, totalPermPages).map(p => (
-                  <button
-                    key={p}
-                    type="button"
-                    className={permPage === p
-                      ? "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white cursor-pointer shadow-xs"
-                      : "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer transition-colors"
-                    }
-                    onClick={() => setPermPage(p)}
-                  >
-                    {p}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  onClick={() => setPermPage(p => Math.min(p + 1, totalPermPages))}
-                  disabled={permPage === totalPermPages}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Mobile Pagination Controls */}
-          {totalPermPages > 1 && (
-            <div className="flex md:hidden justify-between items-center mt-3 pt-3 border-t border-slate-200 text-xs">
-              <button
-                type="button"
-                className="px-3 py-1.5 rounded-lg font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                onClick={() => setPermPage(p => Math.max(p - 1, 1))}
-                disabled={permPage === 1}
-              >
-                Previous
-              </button>
-              <span className="text-slate-500 font-medium text-xs">
-                Page {permPage} of {totalPermPages}
-              </span>
-              <button
-                type="button"
-                className="px-3 py-1.5 rounded-lg font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                onClick={() => setPermPage(p => Math.min(p + 1, totalPermPages))}
-                disabled={permPage === totalPermPages}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <PaginationBar
+            page={permPage}
+            totalPages={totalPermPages}
+            total={filteredPerms.length}
+            limit={permLimit}
+            onPageChange={setPermPage}
+            onLimitChange={(val) => {
+              setPermLimit(val);
+              setPermPage(1);
+            }}
+            itemLabel="permissions"
+            limitOptions={permsViewMode === 'cards' ? [4, 8, 12, 16] : [5, 10, 15, 20]}
+          />
         </div>
       )}
+      </div>
 
       {/* Add/Edit Role Modal */}
       <Modal isOpen={showRoleModal} onClose={() => setShowRoleModal(false)} title={editingRole ? 'Edit Role' : 'Add Role'}
@@ -1285,6 +1746,6 @@ export default function RolesPermissionsPage() {
           </div>
         )}
       </Modal>
-    </AppLayout>
+    </>
   );
 }

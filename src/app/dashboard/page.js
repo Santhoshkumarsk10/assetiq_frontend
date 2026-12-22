@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import AppLayout from '@/components/AppLayout';
+import { DashboardSkeleton } from '@/components/ListSkeleton';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
@@ -188,12 +188,9 @@ export default function DashboardPage() {
     : [];
 
   return (
-    <AppLayout>
+    <>
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-24 text-slate-400 gap-3 text-sm">
-          <div className="w-8 h-8 border-3 border-slate-200 border-t-teal-600 rounded-full animate-spin" />
-          <span>{t('loadingAnalytics')}</span>
-        </div>
+        <DashboardSkeleton />
       ) : isAuxinzio ? (
         /* ========================================================
            AUXINZIO THEME DASHBOARD
@@ -203,14 +200,14 @@ export default function DashboardPage() {
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <div>
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight leading-snug">
-                Welcome back,{' '}
+                {t('welcomeBack')},{' '}
                 <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-900 whitespace-nowrap">
                   <span>{user?.name || 'Chennai Admin'}</span>
                   <span className="text-xl leading-none">👋</span>
                 </span>
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Here&apos;s what&apos;s happening with your assets today.
+                {t('dashboardSubtitle')}
               </p>
             </div>
           </div>
@@ -223,7 +220,7 @@ export default function DashboardPage() {
                 <Package size={96} />
               </div>
               <div className="min-w-0 pr-1">
-                <span className="block text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1 truncate">Total Assets</span>
+                <span className="block text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1 truncate">{t('totalAssets')}</span>
                 <h2 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                   <AnimatedCounter value={totalAssets} />
                 </h2>
@@ -240,7 +237,7 @@ export default function DashboardPage() {
                 <CheckCircle size={96} />
               </div>
               <div className="min-w-0 pr-1">
-                <span className="block text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1 truncate">Active Assets</span>
+                <span className="block text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1 truncate">{t('activeAssets')}</span>
                 <h2 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                   <AnimatedCounter value={availableAssets} />
                 </h2>
@@ -257,7 +254,7 @@ export default function DashboardPage() {
                 <Layers size={96} />
               </div>
               <div className="min-w-0 pr-1">
-                <span className="block text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1 truncate">Assigned</span>
+                <span className="block text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1 truncate">{t('assigned')}</span>
                 <h2 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                   <AnimatedCounter value={allocatedAssets} />
                 </h2>
@@ -274,7 +271,7 @@ export default function DashboardPage() {
                 <AlertTriangle size={96} />
               </div>
               <div className="min-w-0 pr-1">
-                <span className="block text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1 truncate">Need Attention</span>
+                <span className="block text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5 sm:mb-1 truncate">{t('needAttention')}</span>
                 <h2 className="text-xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                   <AnimatedCounter value={maintenanceAssets} />
                 </h2>
@@ -292,7 +289,7 @@ export default function DashboardPage() {
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs">
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-sm font-bold text-slate-900">
-                  Assets by Status
+                  {t('assetsStatus')}
                 </h3>
               </div>
 
@@ -327,7 +324,7 @@ export default function DashboardPage() {
                   {/* Centered Total */}
                   <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                     <span className="text-xl font-extrabold text-slate-900 leading-tight">{totalAssets}</span>
-                    <span className="text-[10px] font-medium text-slate-500">Total</span>
+                    <span className="text-[10px] font-medium text-slate-500">{t('total')}</span>
                   </div>
                 </div>
 
@@ -336,7 +333,7 @@ export default function DashboardPage() {
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 shrink-0" />
-                      <span className="font-medium text-slate-700">Assigned</span>
+                      <span className="font-medium text-slate-700">{t('assigned')}</span>
                     </div>
                     <span className="font-bold text-slate-900">
                       {allocatedAssets} <span className="text-slate-400 font-normal">({totalAssets > 0 ? Math.round((allocatedAssets / totalAssets) * 100) : 0}%)</span>
@@ -346,7 +343,7 @@ export default function DashboardPage() {
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-teal-600 shrink-0" />
-                      <span className="font-medium text-slate-700">Active</span>
+                      <span className="font-medium text-slate-700">{t('active')}</span>
                     </div>
                     <span className="font-bold text-slate-900">
                       {availableAssets} <span className="text-slate-400 font-normal">({totalAssets > 0 ? Math.round((availableAssets / totalAssets) * 100) : 0}%)</span>
@@ -356,7 +353,7 @@ export default function DashboardPage() {
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-amber-600 shrink-0" />
-                      <span className="font-medium text-slate-700">Under Maintenance</span>
+                      <span className="font-medium text-slate-700">{t('underMaintenance')}</span>
                     </div>
                     <span className="font-bold text-slate-900">
                       {maintenanceAssets} <span className="text-slate-400 font-normal">({totalAssets > 0 ? Math.round((maintenanceAssets / totalAssets) * 100) : 0}%)</span>
@@ -366,7 +363,7 @@ export default function DashboardPage() {
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0" />
-                      <span className="font-medium text-slate-700">Retired</span>
+                      <span className="font-medium text-slate-700">{t('retired')}</span>
                     </div>
                     <span className="font-bold text-slate-900">
                       {retiredAssets} <span className="text-slate-400 font-normal">({totalAssets > 0 ? Math.round((retiredAssets / totalAssets) * 100) : 0}%)</span>
@@ -380,7 +377,7 @@ export default function DashboardPage() {
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs">
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-sm font-bold text-slate-900">
-                  Users &amp; Onboarding
+                  {t('usersOnboarding')}
                 </h3>
               </div>
 
@@ -411,7 +408,7 @@ export default function DashboardPage() {
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs">
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-sm font-bold text-slate-900">
-                  Asset Snapshot
+                  {t('assetSnapshot')}
                 </h3>
               </div>
 
@@ -422,7 +419,7 @@ export default function DashboardPage() {
                     <Layers size={15} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-slate-700 mb-0.5">Total Assets</div>
+                    <div className="text-xs font-semibold text-slate-700 mb-0.5">{t('totalAssets')}</div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div className="h-full bg-teal-600 rounded-full" style={{ width: '100%' }} />
                     </div>
@@ -436,7 +433,7 @@ export default function DashboardPage() {
                     <Zap size={15} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-slate-700 mb-0.5">Active Assets</div>
+                    <div className="text-xs font-semibold text-slate-700 mb-0.5">{t('activeAssets')}</div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-emerald-600 rounded-full"
@@ -453,7 +450,7 @@ export default function DashboardPage() {
                     <CheckCircle size={15} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-slate-700 mb-0.5">Assigned</div>
+                    <div className="text-xs font-semibold text-slate-700 mb-0.5">{t('assigned')}</div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-indigo-600 rounded-full"
@@ -470,7 +467,7 @@ export default function DashboardPage() {
                     <AlertTriangle size={15} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-slate-700 mb-0.5">Need Attention</div>
+                    <div className="text-xs font-semibold text-slate-700 mb-0.5">{t('needAttention')}</div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-rose-600 rounded-full"
@@ -489,7 +486,7 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2 mb-3">
               <Zap size={16} className="text-teal-600" />
               <h3 className="text-sm font-bold text-slate-900">
-                Request &amp; Lifecycle Statistics
+                {t('requestLifecycleStatistics')}
               </h3>
             </div>
 
@@ -501,7 +498,7 @@ export default function DashboardPage() {
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-xs font-semibold text-slate-600">
-                        Support Tickets
+                        {t('supportTickets')}
                       </span>
                       <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
                         <Ticket size={15} />
@@ -529,11 +526,11 @@ export default function DashboardPage() {
                   <div className="flex justify-between text-xs font-medium text-slate-600">
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                      <span>Closed: {detailedStats?.tickets.closed || 0}</span>
+                      <span>{t('closed')}: {detailedStats?.tickets.closed || 0}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-amber-500" />
-                      <span>Pending: {detailedStats?.tickets.pending || 0}</span>
+                      <span>{t('pending')}: {detailedStats?.tickets.pending || 0}</span>
                     </div>
                   </div>
                 </div>
@@ -543,7 +540,7 @@ export default function DashboardPage() {
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-xs font-semibold text-slate-600">
-                        Asset Requests
+                        {t('assetRequests')}
                       </span>
                       <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
                         <FileText size={15} />
@@ -570,11 +567,11 @@ export default function DashboardPage() {
                   <div className="flex justify-between text-xs font-medium text-slate-600">
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                      <span>Completed: {detailedStats?.assetRequests.closed || 0}</span>
+                      <span>{t('completed')}: {detailedStats?.assetRequests.closed || 0}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-amber-500" />
-                      <span>Pending: {detailedStats?.assetRequests.pending || 0}</span>
+                      <span>{t('pending')}: {detailedStats?.assetRequests.pending || 0}</span>
                     </div>
                   </div>
                 </div>
@@ -584,7 +581,7 @@ export default function DashboardPage() {
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-xs font-semibold text-slate-600">
-                        Software Licenses
+                        {t('softwareLicenses')}
                       </span>
                       <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
                         <Key size={15} />
@@ -611,11 +608,11 @@ export default function DashboardPage() {
                   <div className="flex justify-between text-xs font-medium text-slate-600">
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                      <span>Active: {detailedStats?.licenseRequests.closed || 0}</span>
+                      <span>{t('active')}: {detailedStats?.licenseRequests.closed || 0}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-amber-500" />
-                      <span>Need Action: {detailedStats?.licenseRequests.pending || 0}</span>
+                      <span>{t('needAction')}: {detailedStats?.licenseRequests.pending || 0}</span>
                     </div>
                   </div>
                 </div>
@@ -625,7 +622,7 @@ export default function DashboardPage() {
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-xs font-semibold text-slate-600">
-                        Renewal Requests
+                        {t('renewalRequests')}
                       </span>
                       <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
                         <RefreshCw size={15} />
@@ -652,11 +649,11 @@ export default function DashboardPage() {
                   <div className="flex justify-between text-xs font-medium text-slate-600">
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                      <span>Decided: {detailedStats?.renewalRequests.closed || 0}</span>
+                      <span>{t('decided')}: {detailedStats?.renewalRequests.closed || 0}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-amber-500" />
-                      <span>Pending: {detailedStats?.renewalRequests.pending || 0}</span>
+                      <span>{t('pending')}: {detailedStats?.renewalRequests.pending || 0}</span>
                     </div>
                   </div>
                 </div>
@@ -666,7 +663,7 @@ export default function DashboardPage() {
               <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs flex flex-col justify-between">
                 <div className="flex items-center justify-between mb-1.5">
                   <h4 className="text-sm font-bold text-slate-900">
-                    Comparative Trends
+                    {t('comparativeTrends')}
                   </h4>
                 </div>
 
@@ -686,13 +683,13 @@ export default function DashboardPage() {
 
                 <div className="flex items-center justify-center gap-4 pt-1 text-[11px] font-medium">
                   <div className="flex items-center gap-1.5 text-teal-600">
-                    <span className="w-2 h-2 rounded-full bg-teal-600" /> Total
+                    <span className="w-2 h-2 rounded-full bg-teal-600" /> {t('total')}
                   </div>
                   <div className="flex items-center gap-1.5 text-emerald-600">
-                    <span className="w-2 h-2 rounded-full bg-emerald-600" /> Closed
+                    <span className="w-2 h-2 rounded-full bg-emerald-600" /> {t('closed')}
                   </div>
                   <div className="flex items-center gap-1.5 text-amber-600">
-                    <span className="w-2 h-2 rounded-full bg-amber-500" /> Pending
+                    <span className="w-2 h-2 rounded-full bg-amber-500" /> {t('pending')}
                   </div>
                 </div>
               </div>
@@ -710,17 +707,17 @@ export default function DashboardPage() {
                       <Ticket size={13} />
                     </div>
                     <span className="text-xs font-bold text-slate-900">
-                      Recent Support Tickets
+                      {t('recentSupportTickets')}
                     </span>
                   </div>
                   <Link href="/tickets" className="text-xs font-semibold text-teal-600 hover:text-teal-700 hover:underline">
-                    View All
+                    {t('viewAll')}
                   </Link>
                 </div>
 
                 <div className="divide-y divide-slate-100">
                   {recentTickets.length === 0 ? (
-                    <div className="py-6 text-center text-slate-400 text-xs">No recent tickets</div>
+                    <div className="py-6 text-center text-slate-400 text-xs">{t('noRecentTickets')}</div>
                   ) : (
                     recentTickets.slice(0, 3).map((ticket) => (
                       <div key={ticket.id} className="py-2 flex flex-col gap-0.5">
@@ -757,17 +754,17 @@ export default function DashboardPage() {
                       <FileText size={13} />
                     </div>
                     <span className="text-xs font-bold text-slate-900">
-                      Recent Asset Requests
+                      {t('recentAssetRequests')}
                     </span>
                   </div>
                   <Link href="/assets" className="text-xs font-semibold text-teal-600 hover:text-teal-700 hover:underline">
-                    View All
+                    {t('viewAll')}
                   </Link>
                 </div>
 
                 <div className="divide-y divide-slate-100">
                   {recentAssetRequests.length === 0 ? (
-                    <div className="py-6 text-center text-slate-400 text-xs">No recent asset requests</div>
+                    <div className="py-6 text-center text-slate-400 text-xs">{t('noRecentAssetRequests')}</div>
                   ) : (
                     recentAssetRequests.slice(0, 3).map((req) => (
                       <div key={req.id} className="py-2 flex flex-col gap-0.5">
@@ -804,17 +801,17 @@ export default function DashboardPage() {
                       <Key size={13} />
                     </div>
                     <span className="text-xs font-bold text-slate-900">
-                      Recent Software Licenses
+                      {t('recentSoftwareLicenses')}
                     </span>
                   </div>
                   <Link href="/license" className="text-xs font-semibold text-teal-600 hover:text-teal-700 hover:underline">
-                    View All
+                    {t('viewAll')}
                   </Link>
                 </div>
 
                 <div className="divide-y divide-slate-100">
                   {recentLicenses.length === 0 ? (
-                    <div className="py-6 text-center text-slate-400 text-xs">No recent licenses</div>
+                    <div className="py-6 text-center text-slate-400 text-xs">{t('noRecentSoftwareLicenses')}</div>
                   ) : (
                     recentLicenses.slice(0, 2).map((lic) => (
                       <div key={lic.id} className="py-2 flex flex-col gap-0.5">
@@ -855,11 +852,11 @@ export default function DashboardPage() {
                       <RefreshCw size={13} />
                     </div>
                     <span className="text-xs font-bold text-slate-900">
-                      Recent Renewal Requests
+                      {t('recentRenewalRequests')}
                     </span>
                   </div>
                   <Link href="/license" className="text-xs font-semibold text-teal-600 hover:text-teal-700 hover:underline">
-                    View All
+                    {t('viewAll')}
                   </Link>
                 </div>
 
@@ -1372,6 +1369,6 @@ export default function DashboardPage() {
           </div>
         </>
       )}
-    </AppLayout>
+    </>
   );
 }

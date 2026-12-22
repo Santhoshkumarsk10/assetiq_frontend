@@ -143,6 +143,14 @@ const translations = {
     closed: 'Closed',
     resolved: 'Resolved',
     assignDirectlyToRoles: 'Assign directly to Roles',
+    dashboardSubtitle: "Here's what's happening with your assets today.",
+    assetSnapshot: 'Asset Snapshot',
+    underMaintenance: 'Under Maintenance',
+    total: 'Total',
+    assetRequests: 'Asset Requests',
+    softwareLicenses: 'Software Licenses',
+    renewalRequests: 'Renewal Requests',
+    needAction: 'Need Action',
   },
   hi: {
     dashboard: 'डैशबोर्ड',
@@ -267,6 +275,14 @@ const translations = {
     validUntil: 'तक मान्य',
     purchasedDate: 'खरीद की तारीख',
     assignDirectlyToRoles: 'भूमिकाओं को सीधे सौंपें',
+    dashboardSubtitle: 'आज आपकी संपत्तियों के साथ क्या हो रहा है, यहाँ देखें।',
+    assetSnapshot: 'संपत्ति स्नैपशॉट',
+    underMaintenance: 'रखरखाव के अधीन',
+    total: 'कुल',
+    assetRequests: 'संपत्ति अनुरोध',
+    softwareLicenses: 'सॉफ्टवेयर लाइसेंस',
+    renewalRequests: 'नवीनीकरण अनुरोध',
+    needAction: 'कार्रवाई आवश्यक',
   },
   ta: {
     dashboard: 'டாஷ்போர்டு',
@@ -391,6 +407,14 @@ const translations = {
     validUntil: 'வரை செல்லுபடியாகும்',
     purchasedDate: 'வாங்கப்பட்ட தேதி',
     assignDirectlyToRoles: 'பணிகளுக்கு நேரடியாக ஒதுக்குங்கள்',
+    dashboardSubtitle: 'இன்று உங்கள் சொத்துக்களின் நிலவரம் இங்கே.',
+    assetSnapshot: 'சொத்து சுருக்கம்',
+    underMaintenance: 'பராமரிப்பில் உள்ளது',
+    total: 'மொத்தம்',
+    assetRequests: 'சொத்து கோரிக்கைகள்',
+    softwareLicenses: 'மென்பொருள் உரிமங்கள்',
+    renewalRequests: 'புதுப்பித்தல் கோரிக்கைகள்',
+    needAction: 'நடவடிக்கை தேவை',
   },
   ms: {
     dashboard: 'Papan Pemuka',
@@ -515,6 +539,14 @@ const translations = {
     validUntil: 'Sah Sehingga',
     purchasedDate: 'Tarikh Dibeli',
     assignDirectlyToRoles: 'Serahkan terus kepada Peranan',
+    dashboardSubtitle: 'Berikut ialah perkembangan aset anda hari ini.',
+    assetSnapshot: 'Ringkasan Aset',
+    underMaintenance: 'Dalam Penyelenggaraan',
+    total: 'Jumlah',
+    assetRequests: 'Permintaan Aset',
+    softwareLicenses: 'Lesen Perisian',
+    renewalRequests: 'Permintaan Pembaharuan',
+    needAction: 'Perlu Tindakan',
   },
   sw: {
     dashboard: 'Tabuta ya Dashboard',
@@ -639,6 +671,14 @@ const translations = {
     validUntil: 'Inafaa Hadi',
     purchasedDate: 'Tarehe ya Kununua',
     assignDirectlyToRoles: 'Kukabidhi moja kwa moja kwa Majukumu',
+    dashboardSubtitle: 'Haya ndiyo yanayoendelea na mali zako leo.',
+    assetSnapshot: 'Muhtasari wa Mali',
+    underMaintenance: 'Chini ya Matengenezo',
+    total: 'Jumla',
+    assetRequests: 'Maombi ya Mali',
+    softwareLicenses: 'Leseni za Programu',
+    renewalRequests: 'Maombi ya Upyaisho',
+    needAction: 'Hatua Inahitajika',
   },
   ar: {
     dashboard: 'لوحة القيادة',
@@ -763,6 +803,14 @@ const translations = {
     validUntil: 'صالح حتى',
     purchasedDate: 'تاريخ الشراء',
     assignDirectlyToRoles: 'التعيين مباشرة للأدوار',
+    dashboardSubtitle: 'إليك ما يحدث مع أصولك اليوم.',
+    assetSnapshot: 'ملخص الأصول',
+    underMaintenance: 'قيد الصيانة',
+    total: 'الإجمالي',
+    assetRequests: 'طلبات الأصول',
+    softwareLicenses: 'تراخيص البرمجيات',
+    renewalRequests: 'طلبات التجديد',
+    needAction: 'يتطلب إجراء',
   }
 };
 
@@ -858,6 +906,13 @@ export function LanguageProvider({ children }) {
     }
   }, [user]);
 
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+      document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+    }
+  }, [language]);
 
   const changeLanguage = (langCode) => {
     setLanguage(langCode);

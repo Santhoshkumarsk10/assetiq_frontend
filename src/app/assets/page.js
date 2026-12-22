@@ -1,17 +1,20 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
-import AppLayout from '@/components/AppLayout';
+import { createPortal } from 'react-dom';
 import Modal from '@/components/Modal';
+import PaginationBar from '@/components/PaginationBar';
+import SmoothTabs from '@/components/SmoothTabs';
+import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import { AssetsListSkeleton, CardGridSkeleton, TableSkeleton } from '@/components/ListSkeleton';
 import StatusBadge from '@/components/StatusBadge';
 import SearchableSelect from '@/components/SearchableSelect';
 import { assetApi } from '@/lib/api';
 import { socket } from '@/lib/socket';
-import { Search, Plus, Eye, Pencil, Trash2, Package, Upload, UserPlus, UserMinus, X, SlidersHorizontal, RotateCcw, MoreVertical } from 'lucide-react';
+import { Search, Plus, Eye, Pencil, Trash2, Package, Upload, UserPlus, UserMinus, X, SlidersHorizontal, RotateCcw, MoreVertical, Download, Copy } from 'lucide-react';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
-import AnimatedPageTitle from '@/components/AnimatedPageTitle';
 import { lockScroll, unlockScroll } from '@/lib/scrollLock';
 
 export default function AssetsPage() {
@@ -40,6 +43,60 @@ export default function AssetsPage() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingAsset, setEditingAsset] = useState(null);
+  const [viewMode, setViewMode] = useState('table');
+  const [splitSelectedId, setSplitSelectedId] = useState(null);
+  const [assetStats, setAssetStats] = useState(null);
+  const [drawerAsset, setDrawerAsset] = useState(null);
+
+  const handleViewModeChange = (nextMode) => {
+    setViewMode(nextMode);
+    if (nextMode === 'cards' && ![4, 8, 12, 16].includes(limit)) {
+      setLimit(8);
+      setPage(1);
+    } else if (nextMode !== 'cards' && ![5, 10, 15, 20].includes(limit)) {
+      setLimit(10);
+      setPage(1);
+    }
+  };
+  const [renderDrawerAsset, setRenderDrawerAsset] = useState(null);
+  const [drawerVisible, setDrawerVisible] = useState(false);
+
+  useEffect(() => {
+    if (drawerAsset) {
+      setRenderDrawerAsset(drawerAsset);
+      const openTimer = setTimeout(() => setDrawerVisible(true), 20);
+      return () => clearTimeout(openTimer);
+    }
+    setDrawerVisible(false);
+    const closeTimer = setTimeout(() => setRenderDrawerAsset(null), 380);
+    return () => clearTimeout(closeTimer);
+  }, [drawerAsset]);
+
+  const exportAssetsCsv = () => {
+    const rows = [
+      ['Asset Tag', 'Name', 'Brand', 'Category', 'Location', 'Allocated To', 'Status'],
+      ...assets.map((a) => [
+        a.asset_tag || '',
+        a.name || '',
+        a.brand || '',
+        a.type || '',
+        a.location?.name || '',
+        a.allocated_user_name || 'Unassigned',
+        a.status || '',
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'assetcare_assets.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Exported assetcare_assets.csv', 'success');
+  };
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -86,11 +143,14 @@ export default function AssetsPage() {
   const [selectedRequest, setSelectedRequest] = useState(null);
 
   const loadRequests = useCallback(async () => {
+    setLoadingRequests(true);
     try {
       const data = await assetApi.requestList({});
       setRequests(data.requests || []);
     } catch (e) {
       console.error('Failed to load requests:', e);
+    } finally {
+      setLoadingRequests(false);
     }
   }, []);
 
@@ -178,6 +238,7 @@ export default function AssetsPage() {
       setAssets(data.assets || []);
       setLocations(data.locations || []);
       setUsers(data.users || []);
+      if (data.stats) setAssetStats(data.stats);
       if (data.pagination) {
         setTotal(data.pagination.total);
         setTotalPages(data.pagination.totalPages);
@@ -229,21 +290,27 @@ export default function AssetsPage() {
     }
   };
 
-  // Load assets when pagination or filter states change
+  // Load only the active tab's data when tab, pagination, or filter states change
   useEffect(() => {
     const timer = setTimeout(() => {
-      loadAssets();
-      loadRequests();
+      if (activeTab === 'inventory') {
+        loadAssets();
+      } else if (activeTab === 'requests') {
+        loadRequests();
+      }
     }, 0);
     return () => clearTimeout(timer);
-  }, [page, limit, search, statusFilter, typeFilter, loadAssets, loadRequests]);
+  }, [activeTab, page, limit, search, statusFilter, typeFilter, loadAssets, loadRequests]);
 
   // Real-time synchronization via WebSockets (Socket.IO)
   useEffect(() => {
     const handleAssetChange = () => {
       setTimeout(() => {
-        loadAssets();
-        loadRequests();
+        if (activeTab === 'inventory') {
+          loadAssets();
+        } else if (activeTab === 'requests') {
+          loadRequests();
+        }
       }, 50);
     };
 
@@ -478,159 +545,217 @@ export default function AssetsPage() {
   };
 
   return (
-    <AppLayout>
-      <div className="flex justify-between items-center gap-2 sm:gap-4 mb-4 pt-3 sm:pt-5">
-        <div className="min-w-0 flex-1">
-          <AnimatedPageTitle title="Assets Management" className="!text-lg sm:!text-2xl md:!text-3xl whitespace-nowrap" />
-        </div>
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          {activeTab === 'inventory' ? (
+    <>
+      {/* 4-Card KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+        {[
+          {
+            label: 'Total Assets',
+            value: assetStats?.totalAssets ?? (total || assets.length),
+            sub: `${locations.length} locations`,
+            statusVal: '',
+            color: 'blue',
+            icon: Package,
+          },
+          {
+            label: 'Available',
+            value: assetStats?.availableAssets ?? assets.filter((a) => a.status === 'available').length,
+            sub: 'Ready to assign',
+            statusVal: 'available',
+            color: 'emerald',
+            icon: Upload,
+          },
+          {
+            label: 'In Use',
+            value: assetStats?.allocatedAssets ?? assets.filter((a) => a.status === 'allocated').length,
+            sub: 'Allocated',
+            statusVal: 'allocated',
+            color: 'violet',
+            icon: UserPlus,
+          },
+          {
+            label: 'Under Repair',
+            value: assetStats?.maintenanceAssets ?? assets.filter((a) => a.status === 'maintenance').length,
+            sub: 'Maintenance',
+            statusVal: 'maintenance',
+            color: 'amber',
+            icon: RotateCcw,
+          },
+        ].map((kpi) => {
+          const Icon = kpi.icon;
+          const isActive = statusFilter === kpi.statusVal && activeTab === 'inventory';
+          return (
+            <button
+              key={kpi.label}
+              type="button"
+              onClick={() => {
+                setActiveTab('inventory');
+                setStatusFilter((prev) => (prev === kpi.statusVal ? '' : kpi.statusVal));
+                setPage(1);
+              }}
+              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
+                isActive
+                  ? 'border-emerald-400 ring-1 ring-emerald-100'
+                  : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">{kpi.label}</p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
+                    {Number(kpi.value || 0).toLocaleString()}
+                  </p>
+                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">{kpi.sub}</span>
+                </div>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-600 transition group-hover:bg-[#0B1730] group-hover:text-white shrink-0">
+                <Icon size={18} strokeWidth={2.2} />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <SmoothTabs
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        className="mb-3"
+        tabs={[
+          { id: 'inventory', label: 'All Inventory' },
+          { id: 'requests', label: 'Asset Requests' },
+        ]}
+        rightContent={
+          activeTab === 'inventory' ? (
             <>
+              <ViewModeSwitcher viewMode={viewMode} onChange={handleViewModeChange} />
+              <button
+                type="button"
+                onClick={exportAssetsCsv}
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 rounded-xl text-xs font-semibold cursor-pointer border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors shrink-0 whitespace-nowrap shadow-2xs"
+              >
+                <Download size={14} className="text-slate-500" />
+                Export CSV
+              </button>
               {canImport && (
                 <button
-                  className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium cursor-pointer border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors shrink-0 whitespace-nowrap"
+                  className="inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-medium cursor-pointer border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors shrink-0 whitespace-nowrap shadow-2xs"
                   onClick={() => setShowImportModal(true)}
                   title="Import Excel"
                 >
-                  <Upload size={16} className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] shrink-0" />
+                  <Upload size={16} className="w-3.5 h-3.5 sm:w-[17px] sm:h-[17px] shrink-0" />
                   <span className="hidden sm:inline">Import Excel</span>
                   <span className="sm:hidden">Import</span>
                 </button>
               )}
               {canAdd && (
                 <button
-                  className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shrink-0 whitespace-nowrap shadow-xs"
+                  className="group inline-flex items-center justify-center h-9 sm:h-10 px-2.5 sm:px-3 hover:px-4 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-all duration-300 ease-out shrink-0 whitespace-nowrap overflow-hidden shadow-xs"
                   onClick={openAdd}
-                  title="Add Asset"
+                  aria-label="Add Asset"
                 >
-                  <Plus size={16} className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] shrink-0" />
-                  <span className="hidden sm:inline">Add Asset</span>
-                  <span className="sm:hidden">Add</span>
+                  <Plus size={18} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
+                  <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[140px] group-hover:opacity-100 group-hover:ml-1.5">
+                    Add Asset
+                  </span>
                 </button>
               )}
             </>
           ) : (
             isLocAdmin && (
               <button
-                className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-5 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shrink-0 whitespace-nowrap shadow-xs"
+                className="group inline-flex items-center justify-center h-9 sm:h-10 px-2.5 sm:px-3 hover:px-4 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer border-none bg-emerald-600 hover:bg-emerald-700 text-white transition-all duration-300 ease-out shrink-0 whitespace-nowrap overflow-hidden shadow-xs"
                 onClick={() => setShowRequestModal(true)}
+                aria-label="Raise Request"
               >
-                <Plus size={16} className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] shrink-0" />
-                <span className="hidden sm:inline">Raise Request</span>
-                <span className="sm:hidden">Request</span>
+                <Plus size={18} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
+                <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[150px] group-hover:opacity-100 group-hover:ml-1.5">
+                  Raise Request
+                </span>
               </button>
             )
-          )}
-        </div>
-      </div>
-
-      <div className="flex border-b border-slate-200 mb-4 sm:mb-6 gap-4 sm:gap-6">
-        <button
-          onClick={() => setActiveTab('inventory')}
-          className={`pb-2.5 sm:pb-3 text-xs sm:text-sm font-semibold border-b-2 transition-all cursor-pointer ${activeTab === 'inventory'
-            ? 'border-emerald-500 text-emerald-600'
-            : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-        >
-          All Inventory
-        </button>
-        <button
-          onClick={() => setActiveTab('requests')}
-          className={`pb-2.5 sm:pb-3 text-xs sm:text-sm font-semibold border-b-2 transition-all cursor-pointer ${activeTab === 'requests'
-            ? 'border-emerald-500 text-emerald-600'
-            : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-        >
-          Asset Requests
-        </button>
-      </div>
+          )
+        }
+      />
 
       {activeTab === 'inventory' ? (
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-6 shadow-xs w-full max-w-full">
-          {/* Desktop Filter Row */}
-          <div className="hidden md:flex items-center gap-3 mb-4 flex-wrap">
-            <div className="flex-1 relative">
-              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-4 py-2.5">
-                <Search size={18} className="text-slate-400 shrink-0" />
-                <input
-                  placeholder="Search by asset name or ID..."
-                  value={searchInput}
-                  maxLength={100}
-                  onChange={(e) => handleSearchInputChange(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''))}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      setSearch(searchInput);
-                      setPage(1);
-                      setShowSuggestions(false);
-                    }
-                  }}
-                  onFocus={() => setShowSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                  className="border-none bg-transparent outline-none text-sm text-slate-800 w-full placeholder-slate-400"
-                />
-                {searchInput && (
-                  <button
-                    onClick={() => {
-                      handleSearchInputChange('');
-                    }}
-                    className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer border-none bg-transparent"
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
-
-              {showSuggestions && suggestions.length > 0 && (
-                <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg z-50 max-h-60 overflow-y-auto py-1">
-                  {suggestions.map((item, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => {
-                        setSearchInput(item.value);
-                        setSearch(item.value);
+        <div key="inventory" className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs w-full max-w-full flex-1 flex flex-col animate-tab-in">
+          {/* Desktop Filter Row (Search & Dropdowns) */}
+          <div className="hidden md:flex items-center justify-between gap-2.5 mb-3">
+            {statusFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('');
+                  setPage(1);
+                }}
+                className="h-9 px-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer inline-flex items-center gap-1.5 capitalize shrink-0"
+              >
+                <span>{statusFilter === 'allocated' ? 'In Use' : statusFilter === 'maintenance' ? 'Under Repair' : statusFilter}</span>
+                <X size={13} />
+              </button>
+            )}
+            <div className="flex items-center gap-2.5 flex-1 justify-between">
+              <div className="flex-1 max-w-[320px] relative">
+                <div className="flex items-center gap-2 bg-slate-50/70 focus-within:bg-white border border-slate-200 focus-within:border-teal-500 rounded-xl h-9 px-3.5 transition-colors">
+                  <Search size={16} className="text-slate-400 shrink-0" />
+                  <input
+                    placeholder="Search by asset name or ID..."
+                    value={searchInput}
+                    maxLength={100}
+                    onChange={(e) => handleSearchInputChange(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        setSearch(searchInput);
                         setPage(1);
                         setShowSuggestions(false);
+                      }
+                    }}
+                    onFocus={() => setShowSuggestions(true)}
+                    onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+                    className="border-none bg-transparent outline-none text-xs sm:text-sm text-slate-800 w-full placeholder-slate-400"
+                  />
+                  {searchInput && (
+                    <button
+                      onClick={() => {
+                        handleSearchInputChange('');
                       }}
-                      className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex flex-col gap-0.5 border-none bg-transparent cursor-pointer"
+                      className="text-slate-400 hover:text-slate-600 focus:outline-none cursor-pointer border-none bg-transparent"
                     >
-                      <span className="text-[10px] text-emerald-600 font-bold tracking-wider uppercase">{item.type}</span>
-                      <span className="text-sm text-slate-700 font-medium">{item.label}</span>
+                      <X size={15} />
                     </button>
-                  ))}
+                  )}
                 </div>
-              )}
+
+                {showSuggestions && suggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg z-50 max-h-60 overflow-y-auto py-1">
+                    {suggestions.map((item, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => {
+                          setSearchInput(item.value);
+                          setSearch(item.value);
+                          setPage(1);
+                          setShowSuggestions(false);
+                        }}
+                        className="w-full text-left px-4 py-2 hover:bg-slate-50 transition-colors flex flex-col gap-0.5 border-none bg-transparent cursor-pointer"
+                      >
+                        <span className="text-[10px] text-emerald-600 font-bold tracking-wider uppercase">{item.type}</span>
+                        <span className="text-sm text-slate-700 font-medium">{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <SearchableSelect
+                options={[
+                  { value: "", label: "All Categories" },
+                  ...types.map(t => ({ value: t, label: t }))
+                ]}
+                value={typeFilter}
+                onChange={val => { setTypeFilter(val); setPage(1); }}
+                className="w-[155px]"
+              />
             </div>
-            <SearchableSelect
-              options={[
-                { value: "", label: "All Categories" },
-                ...types.map(t => ({ value: t, label: t }))
-              ]}
-              value={typeFilter}
-              onChange={val => { setTypeFilter(val); setPage(1); }}
-              className="w-[160px]"
-            />
-            <SearchableSelect
-              options={[
-                { value: "", label: "All Status" },
-                { value: "available", label: "Available" },
-                { value: "allocated", label: "In Use" },
-                { value: "maintenance", label: "Under Repair" }
-              ]}
-              value={statusFilter}
-              onChange={val => { setStatusFilter(val); setPage(1); }}
-              className="w-[155px]"
-            />
-            <SearchableSelect
-              options={[
-                { value: 5, label: "5 per page" },
-                { value: 10, label: "10 per page" },
-                { value: 20, label: "20 per page" },
-                { value: 50, label: "50 per page" }
-              ]}
-              value={limit}
-              onChange={val => setLimit(val)}
-              className="w-[145px]"
-            />
           </div>
 
           {/* Mobile Filter & Search Bar */}
@@ -735,53 +860,65 @@ export default function AssetsPage() {
             )}
           </div>
 
-          <p className="text-xs text-slate-500 mb-2.5 sm:mb-3">Showing <strong>{filtered.length}</strong> of {total} assets</p>
-
           {loading ? (
-            <div className="flex items-center justify-center p-10 sm:p-15 text-slate-400 gap-2.5 text-sm">
-              <div className="w-6 h-6 border-3 border-slate-200 border-t-emerald-500 rounded-full animate-spin" /> Loading assets...
-            </div>
+            viewMode === 'cards' ? <CardGridSkeleton cards={limit || 8} /> : <AssetsListSkeleton rows={limit || 10} />
           ) : filtered.length === 0 ? (
-            <div className="text-center py-10 sm:py-15 px-5 text-slate-400 flex flex-col items-center justify-center">
+            <div className="text-center py-12 sm:py-16 px-5 text-slate-400 flex flex-col items-center justify-center">
               <Package size={44} className="mb-2.5 opacity-40" />
-              <p className="text-sm">No assets found</p>
+              <p className="text-sm font-semibold text-slate-700">No assets found</p>
+              {(search || statusFilter || typeFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setSearchInput('');
+                    setStatusFilter('');
+                    setTypeFilter('');
+                    setPage(1);
+                  }}
+                  className="mt-3 px-3.5 py-1.5 rounded-lg bg-[#0d9488] hover:bg-[#0f766e] text-white text-xs font-semibold cursor-pointer border-0 transition-colors"
+                >
+                  Reset Filters
+                </button>
+              )}
             </div>
           ) : (
             <>
               {/* Desktop Table View */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full border-collapse">
+              {viewMode === 'table' && (
+              <div className="hidden md:flex flex-col flex-1 overflow-x-auto -mx-3.5 sm:-mx-4">
+                <table className={`w-full border-collapse ${filtered.length >= 8 ? 'flex-1 h-full' : ''}`}>
                   <thead>
-                    <tr className="border-b border-slate-200">
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('id')}</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('name')}</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('brand')}</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('category')}</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('location')}</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('allocatedTo')}</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('status')}</th>
-                      <th className="text-left px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('actions')}</th>
+                    <tr className="border-y border-slate-100 bg-slate-50/60">
+                      <th className="text-left pl-4 pr-4 py-2.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">{t('id')}</th>
+                      <th className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('name')}</th>
+                      <th className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('brand')}</th>
+                      <th className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('category')}</th>
+                      <th className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('location')}</th>
+                      <th className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('allocatedTo')}</th>
+                      <th className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('status')}</th>
+                      <th className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">{t('actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filtered.map((a) => (
-                      <tr key={a.id} className="hover:bg-slate-50 border-b border-slate-100">
-                        <td className="px-4 py-3.5 text-sm text-emerald-600 font-semibold text-xs align-middle">{a.asset_tag}</td>
-                        <td className="px-4 py-3.5 text-sm text-slate-800 align-middle">{a.name}</td>
-                        <td className="px-4 py-3.5 text-sm text-slate-600 align-middle">{a.brand || '—'}</td>
-                        <td className="px-4 py-3.5 text-sm text-slate-600 align-middle">{t(a.type) || '—'}</td>
-                        <td className="px-4 py-3.5 text-sm text-slate-600 align-middle">{a.location?.name || '—'}</td>
-                        <td className="px-4 py-3.5 text-sm text-slate-600 align-middle font-medium">
+                      <tr key={a.id} onClick={() => setDrawerAsset(a)} className="hover:bg-slate-50 border-b border-slate-100 cursor-pointer transition-colors">
+                        <td className="px-4 py-2 text-sm text-emerald-600 font-semibold text-xs align-middle">{a.asset_tag}</td>
+                        <td className="px-4 py-2 text-sm text-slate-800 align-middle">{a.name}</td>
+                        <td className="px-4 py-2 text-sm text-slate-600 align-middle">{a.brand || '—'}</td>
+                        <td className="px-4 py-2 text-sm text-slate-600 align-middle">{t(a.type) || '—'}</td>
+                        <td className="px-4 py-2 text-sm text-slate-600 align-middle">{a.location?.name || '—'}</td>
+                        <td className="px-4 py-2 text-sm text-slate-600 align-middle font-medium">
                           {a.allocated_user_name ? (
                             <span className="text-slate-800 font-semibold">{a.allocated_user_name}</span>
                           ) : (
                             <span className="text-slate-400 italic">{t('unassigned')}</span>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 text-sm align-middle"><StatusBadge status={a.status} /></td>
-                        <td className="px-4 py-3.5 text-sm align-middle">
+                        <td className="px-4 py-2 text-sm align-middle"><StatusBadge status={a.status} /></td>
+                        <td className="px-4 py-2 text-sm align-middle" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center gap-0.5">
-                            <button className="w-[34px] h-[34px] p-0 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-400 hover:bg-slate-100 hover:text-slate-800 transition-colors" title={t('view')} onClick={() => openViewDetails(a)}><Eye size={16} /></button>
+                            <button className="w-[34px] h-[34px] p-0 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-400 hover:bg-slate-100 hover:text-slate-800 transition-colors" title={t('view')} onClick={() => setDrawerAsset(a)}><Eye size={16} /></button>
                             {canEdit && (
                               <button className="w-[34px] h-[34px] p-0 inline-flex items-center justify-center rounded-lg border-none bg-transparent cursor-pointer text-slate-400 hover:bg-slate-100 hover:text-slate-800 transition-colors" title={t('edit')} onClick={() => openEdit(a)}><Pencil size={16} /></button>
                             )}
@@ -801,6 +938,181 @@ export default function AssetsPage() {
                   </tbody>
                 </table>
               </div>
+              )}
+
+              {/* Desktop Cards View */}
+              {viewMode === 'cards' && (
+                <div className="hidden md:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 py-1">
+                  {filtered.map((a) => (
+                    <div
+                      key={a.id}
+                      onClick={() => setDrawerAsset(a)}
+                      className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-[10.5px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md">
+                          {a.asset_tag}
+                        </span>
+                        <StatusBadge status={a.status} />
+                      </div>
+                      <h4 className="mt-3 text-sm font-bold text-slate-900 group-hover:text-[#059669] truncate">
+                        {a.name}
+                      </h4>
+                      <p className="mt-0.5 text-xs text-slate-500 truncate">
+                        {a.brand || '—'} • {t(a.type) || '—'}
+                      </p>
+                      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-[11px]">
+                        <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">Location</span>
+                          <span className="truncate block font-semibold text-slate-700">{a.location?.name || '—'}</span>
+                        </div>
+                        <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400">Assigned</span>
+                          <span className="truncate block font-semibold text-slate-700">{a.allocated_user_name || 'Unassigned'}</span>
+                        </div>
+                      </div>
+                      <div className="mt-3 flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        {canAllocate && a.status === 'available' && (
+                          <button
+                            type="button"
+                            onClick={() => openAllocate(a)}
+                            className="flex-1 rounded-lg border border-emerald-200 bg-emerald-50 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            Allocate
+                          </button>
+                        )}
+                        {canReturn && a.status === 'allocated' && (
+                          <button
+                            type="button"
+                            onClick={() => handleReturnAsset(a)}
+                            className="flex-1 rounded-lg border border-amber-200 bg-amber-50 py-1.5 text-[11px] font-semibold text-amber-700 hover:bg-amber-100 cursor-pointer"
+                          >
+                            Return
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(a)}
+                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                            aria-label="Edit asset"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Desktop Split View */}
+              {viewMode === 'split' && (() => {
+                const activeAsset = filtered.find((a) => a.id === splitSelectedId) || filtered[0];
+                return (
+                  <div className="hidden md:grid grid-cols-12 divide-x divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden flex-1 min-h-[420px]">
+                    <div className="col-span-5 xl:col-span-4 h-full divide-y divide-slate-100 overflow-y-auto bg-white">
+                      {filtered.map((a) => {
+                        const isSelected = activeAsset?.id === a.id;
+                        return (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => setSplitSelectedId(a.id)}
+                            className={`flex w-full items-center gap-3 px-4 py-3 text-left transition border-y-0 border-r-0 cursor-pointer ${
+                              isSelected
+                                ? 'bg-emerald-50/70 border-l-[3px] border-l-[#059669]'
+                                : 'bg-white border-l-[3px] border-l-transparent hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/70">
+                              <Package size={16} />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-xs font-bold text-slate-900">{a.name}</span>
+                                <StatusBadge status={a.status} className="!text-[9.5px] !px-1.5 !py-0.5 shrink-0" />
+                              </div>
+                              <p className="truncate text-[11px] text-slate-500 font-mono mt-0.5">
+                                {a.asset_tag} • {a.location?.name || '—'}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="col-span-7 xl:col-span-8 bg-slate-50/50 p-5 overflow-y-auto">
+                      {activeAsset && (
+                        <div className="flex flex-col gap-4">
+                          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                            <div className="flex items-center gap-3.5">
+                              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200">
+                                <Package size={22} />
+                              </div>
+                              <div>
+                                <h3 className="text-base font-bold text-slate-900">{activeAsset.name}</h3>
+                                <div className="mt-1 flex items-center gap-2">
+                                  <span className="font-mono text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                                    {activeAsset.asset_tag}
+                                  </span>
+                                  <StatusBadge status={activeAsset.status} />
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEdit(activeAsset)}
+                                  className="rounded-xl bg-[#0B1730] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                                >
+                                  Edit Asset
+                                </button>
+                              )}
+                              {canAllocate && activeAsset.status === 'available' && (
+                                <button
+                                  type="button"
+                                  onClick={() => openAllocate(activeAsset)}
+                                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  Allocate
+                                </button>
+                              )}
+                              {canReturn && activeAsset.status === 'allocated' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleReturnAsset(activeAsset)}
+                                  className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-100 cursor-pointer"
+                                >
+                                  Return
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Brand / Category</span>
+                              <p className="mt-1 text-xs font-semibold text-slate-800">{activeAsset.brand || '—'} • {t(activeAsset.type) || '—'}</p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Location</span>
+                              <p className="mt-1 text-xs font-semibold text-slate-800">{activeAsset.location?.name || '—'}</p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Allocated To</span>
+                              <p className="mt-1 text-xs font-semibold text-slate-800">{activeAsset.allocated_user_name || 'Unassigned'}</p>
+                            </div>
+                            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Serial Number</span>
+                              <p className="mt-1 text-xs font-mono font-semibold text-slate-800">{activeAsset.serial_number || '—'}</p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Mobile Compact Cards View */}
               <div className="block md:hidden space-y-2.5">
@@ -969,69 +1281,24 @@ export default function AssetsPage() {
             </>
           )}
 
-          {/* Desktop Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="hidden md:flex justify-between items-center mt-5 pt-4 border-t border-slate-200">
-              <div className="text-sm text-slate-500">
-                Showing {Math.min((page - 1) * limit + 1, total)} to {Math.min(page * limit, total)} of {total} entries
-              </div>
-              <div className="flex gap-1.5">
-                <button
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  onClick={() => setPage(p => Math.max(p - 1, 1))}
-                  disabled={page === 1}
-                >
-                  Previous
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                  <button
-                    key={p}
-                    className={page === p
-                      ? "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white cursor-pointer"
-                      : "px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer"
-                    }
-                    onClick={() => setPage(p)}
-                  >
-                    {p}
-                  </button>
-                ))}
-                <button
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  onClick={() => setPage(p => Math.min(p + 1, totalPages))}
-                  disabled={page === totalPages}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Mobile Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="flex md:hidden justify-between items-center mt-3 pt-3 border-t border-slate-200 text-xs">
-              <button
-                className="px-3 py-1.5 rounded-lg font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                onClick={() => setPage(p => Math.max(p - 1, 1))}
-                disabled={page === 1}
-              >
-                Previous
-              </button>
-              <span className="text-slate-500 font-medium">
-                Page {page} of {totalPages}
-              </span>
-              <button
-                className="px-3 py-1.5 rounded-lg font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                onClick={() => setPage(p => Math.min(p + 1, totalPages))}
-                disabled={page === totalPages}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          {/* Pagination Controls */}
+          <PaginationBar
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            limit={limit}
+            onPageChange={setPage}
+            onLimitChange={(val) => { setLimit(val); setPage(1); }}
+            limitOptions={viewMode === 'cards' ? [4, 8, 12, 16] : [5, 10, 15, 20]}
+            itemLabel="assets"
+            className="mt-auto"
+          />
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs">
-          {requests.length === 0 ? (
+        <div key="requests" className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs animate-tab-in">
+          {loadingRequests ? (
+            <TableSkeleton rows={5} cols={5} />
+          ) : requests.length === 0 ? (
             <div className="text-center py-15 px-5 text-slate-400 flex flex-col items-center justify-center">
               <Package size={48} className="mb-3 opacity-40" />
               <p className="text-sm">No asset requests found</p>
@@ -1932,6 +2199,150 @@ export default function AssetsPage() {
           </div>
         </Modal>
       )}
-    </AppLayout>
+
+      {/* Slide-Over Asset Details Drawer */}
+      {renderDrawerAsset && typeof document !== 'undefined' && createPortal(
+        <div className={`fixed inset-0 z-[500] flex justify-end ${drawerVisible ? 'pointer-events-auto' : 'pointer-events-none'}`}>
+          <div
+            onClick={() => setDrawerAsset(null)}
+            className={`fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] transition-opacity duration-[380ms] ease-out ${
+              drawerVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          <aside
+            className={`relative z-10 flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl transform transition-transform duration-[380ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              drawerVisible ? 'translate-x-0' : 'translate-x-full'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <h3 className="text-sm font-bold text-slate-900">Asset Details</h3>
+              <button
+                type="button"
+                onClick={() => setDrawerAsset(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 border-none bg-transparent cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6">
+              <div className="flex items-center gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200/80">
+                  <Package size={22} />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="truncate text-lg font-bold text-slate-900">{renderDrawerAsset.name}</h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                      {renderDrawerAsset.asset_tag}
+                    </span>
+                    <StatusBadge status={renderDrawerAsset.status} />
+                  </div>
+                </div>
+              </div>
+              <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Brand</span>
+                  <span className="font-semibold text-slate-800">{renderDrawerAsset.brand || '—'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Category</span>
+                  <span className="font-semibold text-slate-800">{t(renderDrawerAsset.type) || '—'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Location</span>
+                  <span className="font-semibold text-slate-800">{renderDrawerAsset.location?.name || '—'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Allocated To</span>
+                  <span className="font-semibold text-slate-800">{renderDrawerAsset.allocated_user_name || 'Unassigned'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Serial Number</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!renderDrawerAsset.serial_number) return;
+                      navigator.clipboard?.writeText(renderDrawerAsset.serial_number);
+                      showToast('Serial number copied', 'success');
+                    }}
+                    className="flex items-center gap-1.5 font-mono font-semibold text-slate-800 hover:text-emerald-600 border-none bg-transparent p-0 cursor-pointer"
+                  >
+                    <span>{renderDrawerAsset.serial_number || '—'}</span>
+                    {renderDrawerAsset.serial_number && <Copy size={12} className="text-slate-400" />}
+                  </button>
+                </div>
+                {renderDrawerAsset.warranty && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500">Warranty</span>
+                    <span className="font-semibold text-slate-800">{renderDrawerAsset.warranty}</span>
+                  </div>
+                )}
+                {renderDrawerAsset.specification && (
+                  <div className="pt-2 border-t border-slate-200/70">
+                    <span className="block text-slate-500 mb-1">Specification</span>
+                    <p className="text-slate-700 leading-relaxed">{renderDrawerAsset.specification}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-6 py-4">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerAsset;
+                    setDrawerAsset(null);
+                    openEdit(target);
+                  }}
+                  className="flex-1 rounded-xl bg-[#0B1730] px-3 py-2 text-xs font-semibold text-white hover:bg-[#17284d] border-none cursor-pointer"
+                >
+                  Edit Asset
+                </button>
+              )}
+              {canAllocate && renderDrawerAsset.status === 'available' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerAsset;
+                    setDrawerAsset(null);
+                    openAllocate(target);
+                  }}
+                  className="flex-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                >
+                  Allocate
+                </button>
+              )}
+              {canReturn && renderDrawerAsset.status === 'allocated' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerAsset;
+                    setDrawerAsset(null);
+                    handleReturnAsset(target);
+                  }}
+                  className="flex-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-100 cursor-pointer"
+                >
+                  Return Asset
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = renderDrawerAsset;
+                    setDrawerAsset(null);
+                    handleDelete(target.id, target.asset_tag);
+                  }}
+                  className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 cursor-pointer"
+                >
+                  Delete Asset
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>,
+        document.body
+      )}
+    </>
   );
 }

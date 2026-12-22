@@ -1,9 +1,10 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import AppLayout from "@/components/AppLayout";
 import SearchableSelect from "@/components/SearchableSelect";
+import SmoothDialog from "@/components/SmoothDialog";
 import { reportApi } from "@/lib/api";
+import { useConfirm } from "@/context/ConfirmContext";
 import {
   ArrowLeft,
   Calendar,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 
 export default function ScheduledReportsManager() {
+  const { confirm } = useConfirm();
   const [schedules, setSchedules] = useState([]);
   const [loadingScheduleId, setLoadingScheduleId] = useState(null);
   const [toast, setToast] = useState(null);
@@ -101,6 +103,7 @@ export default function ScheduledReportsManager() {
   const handleDeleteSchedule = async (id) => {
     const target = schedules.find((s) => s.id === id);
     if (!target) return;
+    if (!(await confirm('Delete Schedule', `Are you sure you want to delete schedule "${target.name}"?`))) return;
 
     try {
       await reportApi.deleteSchedule(id);
@@ -191,8 +194,8 @@ export default function ScheduledReportsManager() {
   };
 
   return (
-    <AppLayout>
-      <div className="mx-auto space-y-6 mb-6">
+    <>
+      <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-xs">
           <div className="flex items-center gap-4">
@@ -213,9 +216,13 @@ export default function ScheduledReportsManager() {
           </div>
           <button
             onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+            className="group inline-flex items-center justify-center h-10 px-3 hover:px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold transition-all duration-300 ease-out shadow-sm cursor-pointer shrink-0 whitespace-nowrap overflow-hidden"
+            aria-label="Create Schedule"
           >
-            <Plus size={16} /> Create Schedule
+            <Plus size={18} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
+            <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[160px] group-hover:opacity-100 group-hover:ml-1.5">
+              Create Schedule
+            </span>
           </button>
         </div>
 
@@ -426,9 +433,12 @@ export default function ScheduledReportsManager() {
       )}
 
       {/* CREATE DIRECT SCHEDULE MODAL */}
-      {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-[1000] p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 max-w-md w-full p-6 shadow-xl relative animate-in fade-in zoom-in duration-200">
+      <SmoothDialog
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        maxWidth="max-w-md"
+        className="p-6"
+      >
             <button
               onClick={() => setShowCreateModal(false)}
               className="absolute right-4 top-4 p-1 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-50 transition-colors"
@@ -590,9 +600,7 @@ export default function ScheduledReportsManager() {
                 <CheckCircle size={14} /> Create Schedule
               </button>
             </div>
-          </div>
-        </div>
-      )}
-    </AppLayout>
+      </SmoothDialog>
+    </>
   );
 }
