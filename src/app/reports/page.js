@@ -432,10 +432,10 @@ export default function ReportsDashboard() {
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs">
           <div>
             <h1 className="text-lg sm:text-xl font-extrabold text-slate-800 leading-snug">
-              Welcome back, <span className="text-emerald-600">{user?.name || "Admin"}</span>!
+              {t('welcomeBack')}, <span className="text-emerald-600">{user?.name || "Admin"}</span>!
             </h1>
             <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-              Manage your hardware, software, and audit reports efficiently.
+              {t('manageReportsSubtitle')}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -446,14 +446,14 @@ export default function ReportsDashboard() {
             >
               <Plus size={17} className="shrink-0 transition-transform duration-300 group-hover:rotate-90" />
               <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[160px] group-hover:opacity-100 group-hover:ml-1.5">
-                Custom Builder
+                {t('Custom Report Builder')}
               </span>
             </Link>
             <Link
               href="/reports/schedules"
               className="h-9 px-3.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition-all shadow-2xs flex items-center gap-1.5"
             >
-              <Clock size={14} /> View Schedules
+              <Clock size={14} /> {t('viewSchedules')}
             </Link>
           </div>
         </div>
@@ -475,7 +475,7 @@ export default function ReportsDashboard() {
         <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs flex-1 flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
-              <Sliders size={16} className="text-emerald-600" /> Standard &amp; Custom Reports
+              <Sliders size={16} className="text-emerald-600" /> {t('standardCustomReports')}
             </h2>
             <span className="text-xs font-medium text-slate-400">
               {standardReports.length + 2} report modules

@@ -126,7 +126,7 @@ export default function DateRangePicker({ startDate, endDate, onChange, disableF
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full h-10 px-4 py-2 border border-slate-200 rounded-lg text-sm bg-white hover:border-slate-350 text-slate-700 font-medium flex items-center justify-between gap-3 transition-all cursor-pointer shadow-2xs"
+        className="w-full h-9 px-3 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white hover:bg-slate-50/70 text-slate-700 font-medium flex items-center justify-between gap-2.5 transition-all cursor-pointer shadow-2xs"
       >
         <span className="flex items-center gap-2 text-slate-600 truncate">
           <CalendarIcon size={16} className="text-slate-400 shrink-0" />

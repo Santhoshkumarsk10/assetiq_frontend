@@ -4,13 +4,14 @@ import { createPortal } from 'react-dom';
 import Modal from '@/components/Modal';
 import PaginationBar from '@/components/PaginationBar';
 import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import KpiStatCard from '@/components/KpiStatCard';
 import { LicenseListSkeleton, CardGridSkeleton } from '@/components/ListSkeleton';
 import StatusBadge from '@/components/StatusBadge';
 import SearchableSelect from '@/components/SearchableSelect';
 import DatePicker from '@/components/DatePicker';
 import { licenseApi, userApi } from '@/lib/api';
 import { socket } from '@/lib/socket';
-import { Search, Plus, Eye, Pencil, Trash2, KeyRound, X, Calendar, User, RefreshCw, CheckCircle, XCircle, Bell, SlidersHorizontal, MoreVertical, Copy, Download } from 'lucide-react';
+import { Search, Plus, Eye, Pencil, Trash2, KeyRound, X, Calendar, User, UserCheck, RefreshCw, CheckCircle, XCircle, Bell, SlidersHorizontal, MoreVertical, Copy, Download } from 'lucide-react';
 import { useToast } from '@/context/ToastContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useAuth } from '@/context/AuthContext';
@@ -389,95 +390,99 @@ export default function LicensePage() {
     }
   };
 
-  const exportLicensesCsv = () => {
-    const rows = [
-      ['ID', 'Software', 'License Key', 'Type', 'Assigned To', 'Valid Until', 'Status'],
-      ...licenses.map((l) => [
-        l.id,
-        l.software_name || '',
-        l.license_key || '',
-        l.license_type || 'validity',
-        l.user?.name || 'Unassigned',
-        l.valid_until || 'Perpetual',
-        l.status || '',
-      ]),
-    ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'assetcare_licenses.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast('Exported assetcare_licenses.csv', 'success');
+  const exportLicensesCsv = async () => {
+    try {
+      const data = await licenseApi.list({
+        paginate: false,
+        search: search || undefined,
+        status: statusFilter || undefined,
+        license_type: typeFilter || undefined,
+      });
+      const exportList = data.licenses || licenses;
+      const rows = [
+        ['ID', 'Software', 'License Key', 'Type', 'Assigned To', 'Valid Until', 'Status'],
+        ...exportList.map((l) => [
+          l.id,
+          l.software_name || '',
+          l.license_key || '',
+          l.license_type || 'validity',
+          l.user?.name || 'Unassigned',
+          l.valid_until || 'Perpetual',
+          l.status || '',
+        ]),
+      ];
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'assetcare_licenses.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${exportList.length} licenses to assetcare_licenses.csv`, 'success');
+    } catch {
+      showToast('Failed to export licenses CSV', 'error');
+    }
   };
 
   return (
     <>
-      {/* 4-Card KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+      {/* Option 5: Active Deep Navy KPI Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3">
         {[
           {
-            label: 'Total Licenses',
+            label: t('totalLicenses'),
             value: licenseStats?.totalLicenses ?? (total || licenses.length),
             sub: 'All seats & keys',
+            rightText: '100%',
             statusVal: '',
+            tone: 'slate',
             icon: KeyRound,
           },
           {
-            label: 'Available',
+            label: t('available'),
             value: licenseStats?.availableLicenses ?? licenses.filter((l) => l.status === 'available').length,
             sub: 'Unassigned',
             statusVal: 'available',
+            tone: 'emerald',
             icon: CheckCircle,
           },
           {
-            label: 'Active',
+            label: t('active'),
             value: licenseStats?.activeLicenses ?? licenses.filter((l) => l.status === 'active').length,
             sub: 'In use',
             statusVal: 'active',
-            icon: Bell,
+            tone: 'blue',
+            icon: UserCheck,
           },
           {
-            label: 'Expired',
+            label: t('expired'),
             value: licenseStats?.expiredLicenses ?? licenses.filter((l) => l.status === 'expired').length,
             sub: 'Needs renewal',
             statusVal: 'expired',
+            tone: 'rose',
             icon: XCircle,
           },
         ].map((kpi) => {
-          const Icon = kpi.icon;
-          const isActive = statusFilter === kpi.statusVal;
+          const totalRef = licenseStats?.totalLicenses ?? (total || licenses.length);
+          const pct = kpi.rightText || `${totalRef > 0 ? Math.round((Number(kpi.value || 0) / totalRef) * 100) : 0}%`;
           return (
-            <button
+            <KpiStatCard
               key={kpi.label}
-              type="button"
+              label={kpi.label}
+              value={Number(kpi.value || 0).toLocaleString()}
+              sub={kpi.sub}
+              rightText={pct}
+              icon={kpi.icon}
+              tone={kpi.tone}
+              active={statusFilter === kpi.statusVal}
               onClick={() => {
                 setStatusFilter((prev) => (prev === kpi.statusVal ? '' : kpi.statusVal));
                 setPage(1);
               }}
-              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-                isActive
-                  ? 'border-emerald-400 ring-1 ring-emerald-100'
-                  : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">{kpi.label}</p>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
-                    {Number(kpi.value || 0).toLocaleString()}
-                  </p>
-                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">{kpi.sub}</span>
-                </div>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-600 transition group-hover:bg-[#0B1730] group-hover:text-white shrink-0">
-                <Icon size={18} strokeWidth={2.2} />
-              </div>
-            </button>
+            />
           );
         })}
       </div>
@@ -684,7 +689,7 @@ export default function LicensePage() {
                   <tr className="border-y border-slate-100 bg-slate-50/60 text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
                     <th className="py-2.5 pl-4 pr-4">{t('software')}</th>
                     <th className="py-2.5 px-4">{t('licenseKey')}</th>
-                    <th className="py-2.5 px-4">Type</th>
+                    <th className="py-2.5 px-4">{t('type')}</th>
                     <th className="py-2.5 px-4">{t('assignedTo')}</th>
                     <th className="py-2.5 px-4">{t('validUntil')}</th>
                     <th className="py-2.5 px-4">{t('status')}</th>

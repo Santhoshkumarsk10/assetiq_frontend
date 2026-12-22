@@ -4,6 +4,7 @@ import Modal from '@/components/Modal';
 import PaginationBar from '@/components/PaginationBar';
 import SmoothTabs from '@/components/SmoothTabs';
 import ViewModeSwitcher from '@/components/ViewModeSwitcher';
+import KpiStatCard from '@/components/KpiStatCard';
 import { OnboardingListSkeleton, CardGridSkeleton } from '@/components/ListSkeleton';
 import StatusBadge from '@/components/StatusBadge';
 import SearchableSelect from '@/components/SearchableSelect';
@@ -16,7 +17,7 @@ import {
   UserPlus, CheckCircle2, ChevronRight, User, Mail, 
   Phone, Briefcase, MapPin, Laptop, ShieldCheck, 
   Send, Server, RefreshCw, XCircle, Search, X,
-  SlidersHorizontal, RotateCcw
+  SlidersHorizontal, RotateCcw, Clock, Users
 } from 'lucide-react';
 import { useToast } from '@/context/ToastContext';
 import { lockScroll, unlockScroll } from '@/lib/scrollLock';
@@ -738,85 +739,84 @@ export default function OnboardingPage() {
   const selectedLocation = locations.find(l => String(l.id) === String(step1Form.location_id));
   const countryCode = selectedLocation?.country_code || '';
 
-  const exportOnboardingCsv = () => {
-    const list = activeTab === 'emails' ? emailRequests : requests;
-    const rows =
-      activeTab === 'emails'
-        ? [
-            ['Employee', 'Employee ID', 'Location', 'Suggested Email', 'Status'],
-            ...list.map((r) => [
-              r.onboarding?.name || '',
-              r.onboarding?.employee_id || '',
-              r.onboarding?.location?.name || '',
-              r.suggested_email || '',
-              r.status || '',
-            ]),
-          ]
-        : [
-            ['Name', 'Employee ID', 'Department', 'Designation', 'Location', 'Status', 'Step'],
-            ...list.map((r) => [
-              r.name || '',
-              r.employee_id || '',
-              r.department || '',
-              r.designation || '',
-              r.location?.name || '',
-              r.status || '',
-              `Step ${r.current_step || 1}/6`,
-            ]),
-          ];
-    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `assetcare_onboarding_${activeTab}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showToast(`Exported assetcare_onboarding_${activeTab}.csv`, 'success');
+  const exportOnboardingCsv = async () => {
+    try {
+      let list = [];
+      if (activeTab === 'emails') {
+        const data = await emailRequestApi.list({ paginate: false, search: search || undefined });
+        list = data.requests || emailRequests;
+      } else {
+        const data = await onboardingApi.list({
+          paginate: false,
+          search: search || undefined,
+          status: activeTab === 'completed' ? 'completed' : 'active',
+        });
+        list = data.requests || requests;
+      }
+      const rows =
+        activeTab === 'emails'
+          ? [
+              ['Employee', 'Employee ID', 'Location', 'Suggested Email', 'Status'],
+              ...list.map((r) => [
+                r.onboarding?.name || '',
+                r.onboarding?.employee_id || '',
+                r.onboarding?.location?.name || '',
+                r.suggested_email || '',
+                r.status || '',
+              ]),
+            ]
+          : [
+              ['Name', 'Employee ID', 'Department', 'Designation', 'Location', 'Status', 'Step'],
+              ...list.map((r) => [
+                r.name || '',
+                r.employee_id || '',
+                r.department || '',
+                r.designation || '',
+                r.location?.name || '',
+                r.status || '',
+                `Step ${r.current_step || 1}/6`,
+              ]),
+            ];
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `assetcare_onboarding_${activeTab}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${list.length} records to assetcare_onboarding_${activeTab}.csv`, 'success');
+    } catch {
+      showToast('Failed to export onboarding CSV', 'error');
+    }
   };
 
   return (
     <>
-      {/* 4-Card KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+      {/* Option 5: Active Deep Navy KPI Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3">
         {[
-          { label: 'Active Pipeline', value: onboardingStats?.activePipeline ?? (activeTab === 'active' ? (total || requests.length) : requests.filter((r) => r.status !== 'completed').length), sub: 'In progress', tabId: 'active', show: isHRorAdmin },
-          { label: 'Completed', value: onboardingStats?.completed ?? (activeTab === 'completed' ? (total || requests.length) : requests.filter((r) => r.status === 'completed').length), sub: 'Step 6 / 6', tabId: 'completed', show: isHRorAdmin },
-          { label: 'Email Queue', value: onboardingStats?.emailQueue ?? (activeTab === 'emails' ? (total || emailRequests.length) : emailRequests.length), sub: 'Corporate requests', tabId: 'emails', show: isITAdmin },
-          { label: 'Total Records', value: onboardingStats?.totalOnboarding ?? (total || (activeTab === 'emails' ? emailRequests.length : requests.length)), sub: 'All onboarding', tabId: activeTab, show: true },
-        ].filter((k) => k.show).map((kpi) => {
-          const isActive = activeTab === kpi.tabId && kpi.label !== 'Total Records';
-          return (
-            <button
-              key={kpi.label}
-              type="button"
-              onClick={() => {
-                setActiveTab(kpi.tabId);
-                setPage(1);
-              }}
-              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-                isActive
-                  ? 'border-emerald-400 ring-1 ring-emerald-100'
-                  : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm'
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">{kpi.label}</p>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
-                    {Number(kpi.value || 0).toLocaleString()}
-                  </p>
-                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">{kpi.sub}</span>
-                </div>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-600 transition group-hover:bg-[#0B1730] group-hover:text-white shrink-0">
-                <UserPlus size={18} strokeWidth={2.2} />
-              </div>
-            </button>
-          );
-        })}
+          { label: t('activePipeline'), value: onboardingStats?.activePipeline ?? (activeTab === 'active' ? (total || requests.length) : requests.filter((r) => r.status !== 'completed').length), sub: 'In progress', tabId: 'active', tone: 'amber', icon: Clock, show: isHRorAdmin },
+          { label: t('completed'), value: onboardingStats?.completed ?? (activeTab === 'completed' ? (total || requests.length) : requests.filter((r) => r.status === 'completed').length), sub: 'Step 6 / 6', tabId: 'completed', tone: 'emerald', icon: CheckCircle2, show: isHRorAdmin },
+          { label: t('emailQueue'), value: onboardingStats?.emailQueue ?? (activeTab === 'emails' ? (total || emailRequests.length) : emailRequests.length), sub: 'Corporate requests', tabId: 'emails', tone: 'blue', icon: Mail, show: isITAdmin },
+          { label: t('totalRecords'), value: onboardingStats?.totalOnboarding ?? (total || (activeTab === 'emails' ? emailRequests.length : requests.length)), sub: 'All onboarding', tabId: activeTab, tone: 'slate', icon: Users, show: true },
+        ].filter((k) => k.show).map((kpi) => (
+          <KpiStatCard
+            key={kpi.label}
+            label={kpi.label}
+            value={Number(kpi.value || 0).toLocaleString()}
+            sub={kpi.sub}
+            icon={kpi.icon}
+            tone={kpi.tone}
+            active={activeTab === kpi.tabId && kpi.label !== 'Total Records'}
+            onClick={() => {
+              setActiveTab(kpi.tabId);
+              setPage(1);
+            }}
+          />
+        ))}
       </div>
       {/* Main Unified Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs flex-1 flex flex-col">
@@ -1563,12 +1563,12 @@ export default function OnboardingPage() {
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-100 bg-slate-50/60 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                        <th className="py-3 pl-5 pr-4">Employee</th>
-                        <th className="px-4 py-3">Designation / Dept</th>
-                        <th className="px-4 py-3">Location</th>
-                        <th className="px-4 py-3">Wizard Step</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="py-3 pl-4 pr-5 text-right">Action</th>
+                        <th className="py-3 pl-5 pr-4">{t('employee')}</th>
+                        <th className="px-4 py-3">{t('designationDept')}</th>
+                        <th className="px-4 py-3">{t('location')}</th>
+                        <th className="px-4 py-3">{t('wizardStep')}</th>
+                        <th className="px-4 py-3">{t('status')}</th>
+                        <th className="py-3 pl-4 pr-5 text-right">{t('actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">

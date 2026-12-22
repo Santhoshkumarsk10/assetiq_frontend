@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, Suspense, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import SearchableSelect from "@/components/SearchableSelect";
 import PaginationBar from "@/components/PaginationBar";
+import KpiStatCard from "@/components/KpiStatCard";
 import ExportDropdown from "@/components/ExportDropdown";
 import DateRangePicker from "@/components/DateRangePicker";
 import { useAuth } from "@/context/AuthContext";
@@ -409,200 +410,70 @@ function InventoryReportPageInner() {
   return (
     <>
       <div className="w-full space-y-4 sm:space-y-5 flex-1 flex flex-col">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 bg-white p-4 sm:p-6 rounded-2xl border border-slate-100 shadow-xs">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-800">
-              Asset Inventory Summary
-            </h1>
-            <p className="text-slate-450 text-xs sm:text-sm mt-0.5 sm:mt-1">
-              Generate and analyze dynamic hardware and software inventory reports.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <ExportDropdown onExport={handleExport} disabled={loading} />
-          </div>
-        </div>
 
-        {/* Metrics Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-          <div
+        {/* Option 5: Active Deep Navy KPI Stats */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+          <KpiStatCard
+            label={t('totalAssets')}
+            value={totalAssetsCount}
+            sub="All inventory"
+            rightText="100%"
+            icon={Package}
+            tone="slate"
+            active={selectedStatus === ""}
             onClick={() => setSelectedStatus("")}
-            className={`p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
-              selectedStatus === ""
-                ? "border-slate-300 bg-slate-100/80 ring-2 ring-slate-200/80 shadow-xs"
-                : "border-slate-100 bg-slate-50/50 hover:border-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-slate-200/60 rounded-xl flex items-center justify-center text-slate-600 shrink-0">
-              <Package size={20} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-lg sm:text-2xl font-bold text-slate-800 truncate font-mono">{totalAssetsCount}</div>
-              <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">Total Active Assets</div>
-            </div>
-          </div>
-
-          <div
+          />
+          <KpiStatCard
+            label={t('available')}
+            value={availableAssetsCount}
+            sub="Ready to assign"
+            rightText={`${totalAssetsCount > 0 ? Math.round((availableAssetsCount / totalAssetsCount) * 100) : 0}%`}
+            icon={Zap}
+            tone="emerald"
+            active={selectedStatus === "available"}
             onClick={() => setSelectedStatus(selectedStatus === "available" ? "" : "available")}
-            className={`p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
-              selectedStatus === "available"
-                ? "border-emerald-300 bg-emerald-50/70 ring-2 ring-emerald-200/80 shadow-xs"
-                : "border-emerald-100 bg-emerald-50/30 hover:border-emerald-200 hover:bg-emerald-50/50"
-            }`}
-          >
-            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center shrink-0">
-              <Zap size={20} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-lg sm:text-2xl font-bold text-emerald-700 truncate font-mono">{availableAssetsCount}</div>
-              <div className="text-[10px] sm:text-xs text-emerald-600 font-medium truncate">Available Assets</div>
-            </div>
-          </div>
-
-          <div
+          />
+          <KpiStatCard
+            label={t('allocated')}
+            value={allocatedAssetsCount}
+            sub="In active use"
+            rightText={`${totalAssetsCount > 0 ? Math.round((allocatedAssetsCount / totalAssetsCount) * 100) : 0}%`}
+            icon={CheckCircle}
+            tone="blue"
+            active={selectedStatus === "allocated"}
             onClick={() => setSelectedStatus(selectedStatus === "allocated" ? "" : "allocated")}
-            className={`p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
-              selectedStatus === "allocated"
-                ? "border-blue-300 bg-blue-50/70 ring-2 ring-blue-200/80 shadow-xs"
-                : "border-blue-100 bg-blue-50/30 hover:border-blue-200 hover:bg-blue-50/50"
-            }`}
-          >
-            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center shrink-0">
-              <CheckCircle size={20} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-lg sm:text-2xl font-bold text-blue-700 truncate font-mono">{allocatedAssetsCount}</div>
-              <div className="text-[10px] sm:text-xs text-blue-600 font-medium truncate">Allocated Assets</div>
-            </div>
-          </div>
-
-          <div
+          />
+          <KpiStatCard
+            label={t('maintenance')}
+            value={maintenanceAssetsCount}
+            sub="Under service"
+            rightText={`${totalAssetsCount > 0 ? Math.round((maintenanceAssetsCount / totalAssetsCount) * 100) : 0}%`}
+            icon={AlertTriangle}
+            tone="amber"
+            active={selectedStatus === "maintenance"}
             onClick={() => setSelectedStatus(selectedStatus === "maintenance" ? "" : "maintenance")}
-            className={`p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
-              selectedStatus === "maintenance"
-                ? "border-amber-300 bg-amber-50/70 ring-2 ring-amber-200/80 shadow-xs"
-                : "border-amber-100 bg-amber-50/30 hover:border-amber-200 hover:bg-amber-50/50"
-            }`}
-          >
-            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center shrink-0">
-              <AlertTriangle size={20} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-lg sm:text-2xl font-bold text-amber-700 truncate font-mono">{maintenanceAssetsCount}</div>
-              <div className="text-[10px] sm:text-xs text-amber-600 font-medium truncate">Under Maintenance</div>
-            </div>
-          </div>
-
-          <div
+          />
+          <KpiStatCard
+            label={t('retired')}
+            value={retiredAssetsCount}
+            sub="Decommissioned"
+            rightText={`${totalAssetsCount > 0 ? Math.round((retiredAssetsCount / totalAssetsCount) * 100) : 0}%`}
+            icon={Archive}
+            tone="rose"
+            active={selectedStatus === "retired"}
             onClick={() => setSelectedStatus(selectedStatus === "retired" ? "" : "retired")}
-            className={`col-span-2 sm:col-span-1 p-3 sm:p-4 border rounded-2xl flex items-center gap-2.5 sm:gap-3.5 min-w-0 cursor-pointer transition-all ${
-              selectedStatus === "retired"
-                ? "border-rose-300 bg-rose-50/70 ring-2 ring-rose-200/80 shadow-xs"
-                : "border-rose-100 bg-rose-50/30 hover:border-rose-200 hover:bg-rose-50/50"
-            }`}
-          >
-            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-rose-100 text-rose-600 rounded-xl flex items-center justify-center shrink-0">
-              <Archive size={20} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-lg sm:text-2xl font-bold text-rose-700 truncate font-mono">{retiredAssetsCount}</div>
-              <div className="text-[10px] sm:text-xs text-rose-600 font-medium truncate">Retired Assets</div>
-            </div>
-          </div>
+            className="col-span-2 sm:col-span-1"
+          />
         </div>
 
-        {/* Charts: Full, Robust, Uninterrupted Visualizations */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-          {/* Chart 1: Bar Chart */}
-          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-4 shadow-sm">
-            <h3 className="text-xs sm:text-sm font-bold text-slate-700 flex items-center gap-2">
-              <Layers size={16} /> Asset Type Distribution
-            </h3>
-            <div className="h-64 sm:h-72 w-full">
-              {typeBreakdownData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                  No data available
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={typeBreakdownData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="name" fontSize={11} stroke="#94a3b8" interval={0} angle={-25} textAnchor="end" />
-                    <YAxis fontSize={11} stroke="#94a3b8" allowDecimals={false} />
-                    <Tooltip cursor={{ fill: "#f8fafc" }} />
-                    <Bar dataKey="value" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={45}>
-                      {typeBreakdownData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-
-          {/* Chart 2: Donut Chart */}
-          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-4 shadow-sm">
-            <h3 className="text-xs sm:text-sm font-bold text-slate-700 flex items-center gap-2">
-              <Filter size={16} /> Allocation & Status Share
-            </h3>
-            <div className="h-64 sm:h-72 w-full flex flex-col sm:flex-row items-center justify-center gap-4">
-              {statusBreakdownData.length === 0 ? (
-                <div className="text-xs text-slate-400">No data available</div>
-              ) : (
-                <>
-                  <div className="w-full h-44 sm:h-full sm:flex-1">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={statusBreakdownData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={60}
-                          outerRadius={80}
-                          paddingAngle={3}
-                          dataKey="value"
-                        >
-                          {statusBreakdownData.map((entry, index) => (
-                            <Cell
-                              key={`cell-${index}`}
-                              fill={STATUS_COLORS[entry.name.toLowerCase()] || COLORS[index % COLORS.length]}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <div className="flex flex-wrap sm:flex-col justify-center gap-2.5 shrink-0 self-center">
-                    {statusBreakdownData.map((entry, idx) => (
-                      <div key={idx} className="flex items-center gap-2 text-xs">
-                        <span
-                          className="w-3.5 h-3.5 rounded-md shrink-0"
-                          style={{
-                            backgroundColor: STATUS_COLORS[entry.name.toLowerCase()] || COLORS[idx % COLORS.length],
-                          }}
-                        />
-                        <span className="font-semibold text-slate-650">{entry.name}:</span>
-                        <span className="font-extrabold text-slate-800 font-mono">{entry.value}</span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Desktop Filter Row */}
-        <div className="hidden md:flex items-center gap-3 bg-slate-50 border border-slate-100 p-3.5 rounded-2xl shadow-xs">
-          <div className="flex-1 relative h-10 flex items-center">
+        {/* Desktop Filter Row (Right below Stats) */}
+        <div className="hidden md:flex items-center gap-2.5 bg-white border border-slate-100 p-3.5 rounded-2xl shadow-xs">
+          <div className="flex-1 relative h-9 flex items-center">
             <Search size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
             <input
               type="text"
               placeholder="Search by tag, name, brand, serial..."
-              className="w-full h-full pl-9 pr-9 border border-slate-200 rounded-xl text-xs sm:text-sm bg-white outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition-all text-slate-800 placeholder-slate-400"
+              className="w-full h-full pl-9 pr-9 border border-slate-200 rounded-xl text-xs bg-slate-50/70 outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition-all text-slate-800 placeholder-slate-400"
               value={searchInput}
               maxLength={100}
               onChange={(e) => setSearchInput(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ""))}
@@ -659,11 +530,12 @@ function InventoryReportPageInner() {
                 setEndDate(end);
               }}
             />
+            <ExportDropdown onExport={handleExport} disabled={loading} />
             {activeFilterCount > 0 && (
               <button
                 type="button"
                 onClick={resetFilters}
-                className="px-3 py-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer shrink-0"
+                className="h-9 px-3 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer shrink-0"
                 title="Reset all filters"
               >
                 Clear
@@ -676,7 +548,7 @@ function InventoryReportPageInner() {
         <div className="block md:hidden">
           <div className="flex items-center gap-2">
             <div className="flex-1 relative">
-              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 shadow-2xs transition-all">
+              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl h-9 px-3 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 shadow-2xs transition-all">
                 <Search size={16} className="text-slate-400 shrink-0" />
                 <input
                   type="text"
@@ -712,7 +584,7 @@ function InventoryReportPageInner() {
             <button
               type="button"
               onClick={() => setShowFilterSheet(true)}
-              className={`relative inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border transition-all cursor-pointer shrink-0 text-xs font-semibold ${
+              className={`relative inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border transition-all cursor-pointer shrink-0 text-xs font-semibold ${
                 activeFilterCount > 0
                   ? "bg-emerald-50 border-emerald-300 text-emerald-700 shadow-xs"
                   : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs"
@@ -785,6 +657,93 @@ function InventoryReportPageInner() {
               </button>
             </div>
           )}
+        </div>
+
+        {/* Charts (Compact & Properly Proportioned) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+          {/* Chart 1: Bar Chart */}
+          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-3 shadow-xs">
+            <h3 className="text-xs sm:text-sm font-bold text-slate-700 flex items-center gap-2">
+              <Layers size={16} className="text-emerald-600" /> Asset Type Distribution
+            </h3>
+            <div className="h-48 sm:h-52 w-full">
+              {typeBreakdownData.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                  No data available
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={typeBreakdownData} margin={{ top: 10, right: 12, left: -22, bottom: 10 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <XAxis dataKey="name" fontSize={11} stroke="#94a3b8" interval={0} tickLine={false} axisLine={{ stroke: '#e2e8f0' }} />
+                    <YAxis fontSize={11} stroke="#94a3b8" allowDecimals={false} tickLine={false} axisLine={false} />
+                    <Tooltip cursor={{ fill: "#f8fafc" }} contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }} />
+                    <Bar dataKey="value" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={38}>
+                      {typeBreakdownData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          {/* Chart 2: Donut Chart */}
+          <div className="p-4 sm:p-5 border border-slate-100 rounded-2xl bg-white space-y-3 shadow-xs">
+            <h3 className="text-xs sm:text-sm font-bold text-slate-700 flex items-center gap-2">
+              <Filter size={16} className="text-emerald-600" /> Allocation &amp; Status Share
+            </h3>
+            <div className="h-48 sm:h-52 w-full flex flex-col sm:flex-row items-center justify-center gap-4">
+              {statusBreakdownData.length === 0 ? (
+                <div className="text-xs text-slate-400">No data available</div>
+              ) : (
+                <>
+                  <div className="relative w-full h-40 sm:h-full sm:flex-1 max-w-[220px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={statusBreakdownData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={48}
+                          outerRadius={72}
+                          paddingAngle={3}
+                          dataKey="value"
+                        >
+                          {statusBreakdownData.map((entry, index) => (
+                            <Cell
+                              key={`cell-${index}`}
+                              fill={STATUS_COLORS[entry.name.toLowerCase()] || COLORS[index % COLORS.length]}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip contentStyle={{ borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="text-lg font-bold font-mono text-slate-800 leading-none">{totalAssetsCount}</span>
+                      <span className="text-[10px] font-medium text-slate-400 mt-0.5">Total</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap sm:flex-col justify-center gap-2 shrink-0 self-center">
+                    {statusBreakdownData.map((entry, idx) => (
+                      <div key={idx} className="flex items-center gap-2 text-xs">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: STATUS_COLORS[entry.name.toLowerCase()] || COLORS[idx % COLORS.length],
+                          }}
+                        />
+                        <span className="font-medium text-slate-600">{entry.name}:</span>
+                        <span className="font-bold text-slate-800 font-mono">{entry.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Data Table */}

@@ -1,9 +1,13 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import SearchableSelect from "@/components/SearchableSelect";
+import DateRangePicker from "@/components/DateRangePicker";
+import ExportDropdown from "@/components/ExportDropdown";
 import { auditApi } from "@/lib/api";
+import { useLanguage } from "@/context/LanguageContext";
 import PaginationBar from "@/components/PaginationBar";
 import ViewModeSwitcher from "@/components/ViewModeSwitcher";
+import KpiStatCard from "@/components/KpiStatCard";
 import { AuditLogsSkeleton, CardGridSkeleton } from "@/components/ListSkeleton";
 import Modal from "@/components/Modal";
 import {
@@ -54,12 +58,15 @@ function getActionBadge(action) {
 }
 
 export default function AuditLogsPage() {
+  const { t } = useLanguage();
   const [logs, setLogs] = useState([]);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [actionFilter, setActionFilter] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [auditStats, setAuditStats] = useState(null);
   const [showMobileFilterSheet, setShowMobileFilterSheet] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -91,6 +98,8 @@ export default function AuditLogsPage() {
         limit,
         search,
         action: actionFilter,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
       });
       setLogs(data.logs || []);
       if (data.stats) setAuditStats(data.stats);
@@ -102,7 +111,7 @@ export default function AuditLogsPage() {
       console.error(e);
     }
     setLoading(false);
-  }, [page, limit, search, actionFilter]);
+  }, [page, limit, search, actionFilter, startDate, endDate]);
 
   // Fetch suggestions based on searchInput
   useEffect(() => {
@@ -161,27 +170,39 @@ export default function AuditLogsPage() {
     return () => clearTimeout(timer);
   }, [loadLogs]);
 
-  const handleExport = () => {
-    if (logs.length === 0) return;
-    const headers = ["ID", "User", "Action", "Details", "Entity Type", "IP Address", "Timestamp"];
-    const rows = logs.map(l => [
-      l.id,
-      `"${(l.user?.name || (l.user_id ? `User #${l.user_id}` : "System")).replace(/"/g, '""')}"`,
-      `"${(l.action || "").replace(/"/g, '""')}"`,
-      `"${(l.details || "").replace(/"/g, '""')}"`,
-      `"${(l.entity_type || "System").replace(/"/g, '""')}"`,
-      `"${(l.ip_address || "—").replace(/"/g, '""')}"`,
-      `"${new Date(l.created_at || l.createdAt).toLocaleString().replace(/"/g, '""')}"`
-    ]);
-    const csvContent = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", `audit_logs_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleExport = async (format = "csv") => {
+    setLoading(true);
+    try {
+      const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
+      const res = await fetch(`${API_BASE}/reports/export`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reportType: "audit-logs",
+          format,
+          search: search || undefined,
+          action: actionFilter || undefined,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+        }),
+      });
+      if (!res.ok) throw new Error("Export failed");
+      const blob = await res.blob();
+      const ext = format === "excel" ? "xlsx" : format === "pdf" ? "pdf" : "csv";
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", `audit_logs_${new Date().toISOString().slice(0, 10)}.${ext}`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error("Audit export error:", e);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const filtered = logs;
@@ -201,43 +222,31 @@ export default function AuditLogsPage() {
 
   return (
     <>
-      {/* 4-Card KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+      {/* Option 5: Active Deep Navy KPI Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3">
         {[
-          { label: "Total Events", value: auditStats?.totalEvents ?? (total || logs.length), sub: "Audit trail", filterVal: "", icon: ClipboardList },
-          { label: "Logins", value: auditStats?.logins ?? logs.filter((l) => (l.action || "").toUpperCase().includes("LOGIN")).length, sub: "Auth events", filterVal: "LOGIN", icon: LogIn },
-          { label: "Updates", value: auditStats?.updates ?? logs.filter((l) => (l.action || "").toUpperCase().includes("UPDATE")).length, sub: "Modifications", filterVal: "UPDATE", icon: Settings },
-          { label: "Creates", value: auditStats?.creates ?? logs.filter((l) => (l.action || "").toUpperCase().includes("CREATE")).length, sub: "New entries", filterVal: "CREATE", icon: UserPlus },
+          { label: t('totalEvents'), value: auditStats?.totalEvents ?? (total || logs.length), sub: "Audit trail", rightText: "100%", filterVal: "", tone: "slate", icon: ClipboardList },
+          { label: t('logins'), value: auditStats?.logins ?? logs.filter((l) => (l.action || "").toUpperCase().includes("LOGIN")).length, sub: "Auth events", filterVal: "LOGIN", tone: "indigo", icon: LogIn },
+          { label: t('updates'), value: auditStats?.updates ?? logs.filter((l) => (l.action || "").toUpperCase().includes("UPDATE")).length, sub: "Modifications", filterVal: "UPDATE", tone: "blue", icon: Settings },
+          { label: t('creates'), value: auditStats?.creates ?? logs.filter((l) => (l.action || "").toUpperCase().includes("CREATE")).length, sub: "New entries", filterVal: "CREATE", tone: "emerald", icon: UserPlus },
         ].map((kpi) => {
-          const Icon = kpi.icon;
-          const isActive = actionFilter === kpi.filterVal;
+          const totalRef = auditStats?.totalEvents ?? (total || logs.length);
+          const pct = kpi.rightText || `${totalRef > 0 ? Math.round((Number(kpi.value || 0) / totalRef) * 100) : 0}%`;
           return (
-            <button
+            <KpiStatCard
               key={kpi.label}
-              type="button"
+              label={kpi.label}
+              value={Number(kpi.value || 0).toLocaleString()}
+              sub={kpi.sub}
+              rightText={pct}
+              icon={kpi.icon}
+              tone={kpi.tone}
+              active={actionFilter === kpi.filterVal}
               onClick={() => {
                 setActionFilter((prev) => (prev === kpi.filterVal ? "" : kpi.filterVal));
                 setPage(1);
               }}
-              className={`group flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-left shadow-xs transition cursor-pointer ${
-                isActive
-                  ? "border-emerald-400 ring-1 ring-emerald-100"
-                  : "border-slate-200/90 hover:border-slate-300 hover:shadow-sm"
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">{kpi.label}</p>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <p className="text-xl sm:text-2xl font-bold leading-none text-slate-900 font-mono">
-                    {Number(kpi.value || 0).toLocaleString()}
-                  </p>
-                  <span className="hidden sm:inline text-[11px] font-medium text-slate-400">{kpi.sub}</span>
-                </div>
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-600 transition group-hover:bg-[#0B1730] group-hover:text-white shrink-0">
-                <Icon size={18} strokeWidth={2.2} />
-              </div>
-            </button>
+            />
           );
         })}
       </div>
@@ -311,16 +320,33 @@ export default function AuditLogsPage() {
               onChange={val => { setActionFilter(val); setPage(1); }}
               className="w-[140px]"
             />
+            <DateRangePicker
+              startDate={startDate}
+              endDate={endDate}
+              onChange={(start, end) => {
+                setStartDate(start);
+                setEndDate(end);
+                setPage(1);
+              }}
+            />
             <ViewModeSwitcher viewMode={viewMode} onChange={handleViewModeChange} />
-            <button
-              type="button"
-              onClick={handleExport}
-              disabled={logs.length === 0}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <Download size={14} className="text-slate-500" />
-              Export CSV
-            </button>
+            <ExportDropdown onExport={handleExport} disabled={loading} />
+            {(actionFilter || startDate || endDate || search) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActionFilter("");
+                  setStartDate("");
+                  setEndDate("");
+                  setSearch("");
+                  setSearchInput("");
+                  setPage(1);
+                }}
+                className="h-9 px-3 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 transition-colors cursor-pointer shrink-0"
+              >
+                Clear
+              </button>
+            )}
           </div>
         </div>
 

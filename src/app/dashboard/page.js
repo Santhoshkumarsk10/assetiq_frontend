@@ -128,6 +128,15 @@ export default function DashboardPage() {
     load();
   }, []);
 
+  const [barsReady, setBarsReady] = useState(false);
+  useEffect(() => {
+    if (!loading) {
+      const t = setTimeout(() => setBarsReady(true), 60);
+      return () => clearTimeout(t);
+    }
+    setBarsReady(false);
+  }, [loading]);
+
   const totalAssets = metrics?.totalAssets || 0;
   const availableAssets = metrics?.availableAssets || 0;
   const allocatedAssets = metrics?.allocatedAssets || 0;
@@ -154,32 +163,32 @@ export default function DashboardPage() {
   const pieDataRender = pieDataFiltered.length > 0 ? pieDataFiltered : [{ name: 'None', value: 1, color: '#e2e8f0' }];
 
   const barData = [
-    { name: 'Active Users', value: metrics?.activeUsers || 0 },
-    { name: 'Pending', value: metrics?.pendingOnboardings || 0 },
+    { name: t('activeUsers'), value: metrics?.activeUsers || 0 },
+    { name: t('pending'), value: metrics?.pendingOnboardings || 0 },
   ];
 
   const lineChartData = detailedStats
     ? [
       {
-        name: 'Tickets',
+        name: t('tickets'),
         Total: detailedStats.tickets.total,
         Closed: detailedStats.tickets.closed,
         Pending: detailedStats.tickets.pending,
       },
       {
-        name: 'Asset Requests',
+        name: t('assetRequests'),
         Total: detailedStats.assetRequests.total,
         Closed: detailedStats.assetRequests.closed,
         Pending: detailedStats.assetRequests.pending,
       },
       {
-        name: 'Licenses',
+        name: t('license'),
         Total: detailedStats.licenseRequests.total,
         Closed: detailedStats.licenseRequests.closed,
         Pending: detailedStats.licenseRequests.pending,
       },
       {
-        name: 'Renewals',
+        name: t('renewals'),
         Total: detailedStats.renewalRequests.total,
         Closed: detailedStats.renewalRequests.closed,
         Pending: detailedStats.renewalRequests.pending,
@@ -421,7 +430,7 @@ export default function DashboardPage() {
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-semibold text-slate-700 mb-0.5">{t('totalAssets')}</div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                      <div className="h-full bg-teal-600 rounded-full" style={{ width: '100%' }} />
+                      <div className="h-full bg-teal-600 rounded-full transition-all duration-1000 ease-out" style={{ width: barsReady ? '100%' : '0%' }} />
                     </div>
                   </div>
                   <span className="text-sm font-bold text-slate-900 shrink-0">{totalAssets}</span>
@@ -436,8 +445,8 @@ export default function DashboardPage() {
                     <div className="text-xs font-semibold text-slate-700 mb-0.5">{t('activeAssets')}</div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-emerald-600 rounded-full"
-                        style={{ width: `${totalAssets > 0 ? (availableAssets / totalAssets) * 100 : 0}%` }}
+                        className="h-full bg-emerald-600 rounded-full transition-all duration-1000 ease-out"
+                        style={{ width: barsReady ? `${totalAssets > 0 ? (availableAssets / totalAssets) * 100 : 0}%` : '0%' }}
                       />
                     </div>
                   </div>
@@ -453,8 +462,8 @@ export default function DashboardPage() {
                     <div className="text-xs font-semibold text-slate-700 mb-0.5">{t('assigned')}</div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-indigo-600 rounded-full"
-                        style={{ width: `${totalAssets > 0 ? (allocatedAssets / totalAssets) * 100 : 0}%` }}
+                        className="h-full bg-indigo-600 rounded-full transition-all duration-1000 ease-out"
+                        style={{ width: barsReady ? `${totalAssets > 0 ? (allocatedAssets / totalAssets) * 100 : 0}%` : '0%' }}
                       />
                     </div>
                   </div>
@@ -470,8 +479,8 @@ export default function DashboardPage() {
                     <div className="text-xs font-semibold text-slate-700 mb-0.5">{t('needAttention')}</div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-rose-600 rounded-full"
-                        style={{ width: `${totalAssets > 0 ? (maintenanceAssets / totalAssets) * 100 : 0}%` }}
+                        className="h-full bg-rose-600 rounded-full transition-all duration-1000 ease-out"
+                        style={{ width: barsReady ? `${totalAssets > 0 ? (maintenanceAssets / totalAssets) * 100 : 0}%` : '0%' }}
                       />
                     </div>
                   </div>
@@ -510,15 +519,15 @@ export default function DashboardPage() {
                     {/* Segmented Two-Tone Bar */}
                     <div className="w-full h-2 bg-slate-100 rounded-full flex overflow-hidden mb-2.5">
                       <div
-                        className="bg-emerald-600 h-full"
+                        className="bg-emerald-600 h-full transition-all duration-1000 ease-out"
                         style={{
-                          width: `${detailedStats?.tickets.total > 0 ? (detailedStats.tickets.closed / detailedStats.tickets.total) * 100 : 0}%`,
+                          width: barsReady ? `${detailedStats?.tickets.total > 0 ? (detailedStats.tickets.closed / detailedStats.tickets.total) * 100 : 0}%` : '0%',
                         }}
                       />
                       <div
-                        className="bg-amber-500 h-full"
+                        className="bg-amber-500 h-full transition-all duration-1000 ease-out"
                         style={{
-                          width: `${detailedStats?.tickets.total > 0 ? (detailedStats.tickets.pending / detailedStats.tickets.total) * 100 : 0}%`,
+                          width: barsReady ? `${detailedStats?.tickets.total > 0 ? (detailedStats.tickets.pending / detailedStats.tickets.total) * 100 : 0}%` : '0%',
                         }}
                       />
                     </div>
@@ -551,15 +560,15 @@ export default function DashboardPage() {
                     </div>
                     <div className="w-full h-2 bg-slate-100 rounded-full flex overflow-hidden mb-2.5">
                       <div
-                        className="bg-emerald-600 h-full"
+                        className="bg-emerald-600 h-full transition-all duration-1000 ease-out"
                         style={{
-                          width: `${detailedStats?.assetRequests.total > 0 ? (detailedStats.assetRequests.closed / detailedStats.assetRequests.total) * 100 : 0}%`,
+                          width: barsReady ? `${detailedStats?.assetRequests.total > 0 ? (detailedStats.assetRequests.closed / detailedStats.assetRequests.total) * 100 : 0}%` : '0%',
                         }}
                       />
                       <div
-                        className="bg-amber-500 h-full"
+                        className="bg-amber-500 h-full transition-all duration-1000 ease-out"
                         style={{
-                          width: `${detailedStats?.assetRequests.total > 0 ? (detailedStats.assetRequests.pending / detailedStats.assetRequests.total) * 100 : 0}%`,
+                          width: barsReady ? `${detailedStats?.assetRequests.total > 0 ? (detailedStats.assetRequests.pending / detailedStats.assetRequests.total) * 100 : 0}%` : '0%',
                         }}
                       />
                     </div>
@@ -592,15 +601,15 @@ export default function DashboardPage() {
                     </div>
                     <div className="w-full h-2 bg-slate-100 rounded-full flex overflow-hidden mb-2.5">
                       <div
-                        className="bg-emerald-600 h-full"
+                        className="bg-emerald-600 h-full transition-all duration-1000 ease-out"
                         style={{
-                          width: `${detailedStats?.licenseRequests.total > 0 ? (detailedStats.licenseRequests.closed / detailedStats.licenseRequests.total) * 100 : 0}%`,
+                          width: barsReady ? `${detailedStats?.licenseRequests.total > 0 ? (detailedStats.licenseRequests.closed / detailedStats.licenseRequests.total) * 100 : 0}%` : '0%',
                         }}
                       />
                       <div
-                        className="bg-amber-500 h-full"
+                        className="bg-amber-500 h-full transition-all duration-1000 ease-out"
                         style={{
-                          width: `${detailedStats?.licenseRequests.total > 0 ? (detailedStats.licenseRequests.pending / detailedStats.licenseRequests.total) * 100 : 0}%`,
+                          width: barsReady ? `${detailedStats?.licenseRequests.total > 0 ? (detailedStats.licenseRequests.pending / detailedStats.licenseRequests.total) * 100 : 0}%` : '0%',
                         }}
                       />
                     </div>
@@ -633,15 +642,15 @@ export default function DashboardPage() {
                     </div>
                     <div className="w-full h-2 bg-slate-100 rounded-full flex overflow-hidden mb-2.5">
                       <div
-                        className="bg-emerald-600 h-full"
+                        className="bg-emerald-600 h-full transition-all duration-1000 ease-out"
                         style={{
-                          width: `${detailedStats?.renewalRequests.total > 0 ? (detailedStats.renewalRequests.closed / detailedStats.renewalRequests.total) * 100 : 0}%`,
+                          width: barsReady ? `${detailedStats?.renewalRequests.total > 0 ? (detailedStats.renewalRequests.closed / detailedStats.renewalRequests.total) * 100 : 0}%` : '0%',
                         }}
                       />
                       <div
-                        className="bg-amber-500 h-full"
+                        className="bg-amber-500 h-full transition-all duration-1000 ease-out"
                         style={{
-                          width: `${detailedStats?.renewalRequests.total > 0 ? (detailedStats.renewalRequests.pending / detailedStats.renewalRequests.total) * 100 : 0}%`,
+                          width: barsReady ? `${detailedStats?.renewalRequests.total > 0 ? (detailedStats.renewalRequests.pending / detailedStats.renewalRequests.total) * 100 : 0}%` : '0%',
                         }}
                       />
                     </div>
@@ -668,15 +677,15 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="h-[175px] w-full [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none [&_svg]:outline-none [&_*:focus]:outline-none select-none">
-                  <ResponsiveContainer width="100%" height="100%" style={{ outline: 'none' }}>
-                    <LineChart data={lineChartData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }} style={{ outline: 'none' }} tabIndex={-1}>
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={175} style={{ outline: 'none' }}>
+                    <LineChart key={detailedStats ? 'trends-ready' : 'trends-init'} data={lineChartData} margin={{ top: 12, right: 18, left: -20, bottom: 0 }} style={{ outline: 'none' }} tabIndex={-1}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                      <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#64748b', fontWeight: 600 }} axisLine={false} tickLine={false} padding={{ left: 8, right: 8 }} />
                       <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
                       <Tooltip contentStyle={{ background: '#1e293b', border: 'none', borderRadius: '10px', color: '#fff', fontSize: '11px' }} />
-                      <Line type="monotone" dataKey="Total" stroke="#0d9488" strokeWidth={2.5} dot={{ r: 3.5, fill: '#0d9488', stroke: '#fff', strokeWidth: 1.5 }} />
-                      <Line type="monotone" dataKey="Closed" stroke="#059669" strokeWidth={2.5} dot={{ r: 3.5, fill: '#059669', stroke: '#fff', strokeWidth: 1.5 }} />
-                      <Line type="monotone" dataKey="Pending" stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3.5, fill: '#f59e0b', stroke: '#fff', strokeWidth: 1.5 }} />
+                      <Line type="monotone" dataKey="Total" stroke="#0d9488" strokeWidth={2.5} dot={{ r: 3.5, fill: '#0d9488', stroke: '#fff', strokeWidth: 1.5 }} isAnimationActive={true} animationBegin={120} animationDuration={1100} animationEasing="ease-out" />
+                      <Line type="monotone" dataKey="Closed" stroke="#059669" strokeWidth={2.5} dot={{ r: 3.5, fill: '#059669', stroke: '#fff', strokeWidth: 1.5 }} isAnimationActive={true} animationBegin={240} animationDuration={1100} animationEasing="ease-out" />
+                      <Line type="monotone" dataKey="Pending" stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3.5, fill: '#f59e0b', stroke: '#fff', strokeWidth: 1.5 }} isAnimationActive={true} animationBegin={360} animationDuration={1100} animationEasing="ease-out" />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -733,7 +742,7 @@ export default function DashboardPage() {
                                   : 'bg-rose-50 text-rose-700 border border-rose-100'
                               }`}
                           >
-                            {ticket.status}
+                            {t(ticket.status)}
                           </span>
                         </div>
                         <div className="text-xs font-semibold text-slate-800 line-clamp-1">{ticket.subject}</div>
@@ -769,7 +778,7 @@ export default function DashboardPage() {
                     recentAssetRequests.slice(0, 3).map((req) => (
                       <div key={req.id} className="py-2 flex flex-col gap-0.5">
                         <div className="flex justify-between items-center">
-                          <span className="text-xs font-bold text-slate-800">{req.asset_type || 'Hardware Asset'}</span>
+                          <span className="text-xs font-bold text-slate-800">{req.asset_type ? (t(req.asset_type.toLowerCase()) || req.asset_type) : t('assets')}</span>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${req.status === 'completed' || req.status === 'purchased' || req.status === 'approved'
                                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
@@ -778,7 +787,7 @@ export default function DashboardPage() {
                                   : 'bg-amber-50 text-amber-700 border border-amber-100'
                               }`}
                           >
-                            {req.status}
+                            {t(req.status)}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-500 line-clamp-1">
@@ -827,14 +836,14 @@ export default function DashboardPage() {
                                   : 'bg-amber-50 text-amber-700 border border-amber-100'
                               }`}
                           >
-                            {lic.status}
+                            {t(lic.status)}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-500 line-clamp-1">
-                          User: {lic.assigned_to_user?.name || user?.name || 'Assigned'}
+                          {t('user')}: {lic.assigned_to_user?.name || user?.name || t('assigned')}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          Expires: {formatDate(lic.expiry_date || lic.expiration_date)}
+                          {t('expires')}: {formatDate(lic.expiry_date || lic.expiration_date)}
                         </div>
                       </div>
                     ))
@@ -878,11 +887,11 @@ export default function DashboardPage() {
                                   : 'bg-amber-50 text-amber-700 border border-amber-100'
                               }`}
                           >
-                            {ren.status}
+                            {t(ren.status)}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {ren.user?.name || 'Requested User'}
+                          {ren.user?.name || t('requestedUser')}
                         </div>
                         <div className="text-[10px] text-slate-400">{formatDate(ren.created_at)}</div>
                       </div>
@@ -1146,15 +1155,15 @@ export default function DashboardPage() {
                     <span className="text-xs text-slate-400 font-bold uppercase tracking-wider">Comparative Trends</span>
                   </div>
                   <div className="h-[280px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={lineChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }} style={{ outline: "none" }}>
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={280}>
+                      <LineChart key={detailedStats ? 'trends-lg-ready' : 'trends-lg-init'} data={lineChartData} margin={{ top: 12, right: 18, left: -16, bottom: 0 }} style={{ outline: "none" }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} padding={{ left: 10, right: 10 }} />
                         <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                         <Tooltip contentStyle={{ background: '#1e293b', border: 'none', borderRadius: '8px', color: '#fff' }} />
-                        <Line type="monotone" dataKey="Total" stroke="#3b82f6" strokeWidth={3} dot={{ r: 4 }} />
-                        <Line type="monotone" dataKey="Closed" stroke="#10b981" strokeWidth={3} dot={{ r: 4 }} />
-                        <Line type="monotone" dataKey="Pending" stroke="#f59e0b" strokeWidth={3} dot={{ r: 4 }} />
+                        <Line type="monotone" dataKey="Total" stroke="#3b82f6" strokeWidth={3} dot={{ r: 4 }} isAnimationActive={true} animationBegin={120} animationDuration={1100} animationEasing="ease-out" />
+                        <Line type="monotone" dataKey="Closed" stroke="#10b981" strokeWidth={3} dot={{ r: 4 }} isAnimationActive={true} animationBegin={240} animationDuration={1100} animationEasing="ease-out" />
+                        <Line type="monotone" dataKey="Pending" stroke="#f59e0b" strokeWidth={3} dot={{ r: 4 }} isAnimationActive={true} animationBegin={360} animationDuration={1100} animationEasing="ease-out" />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>

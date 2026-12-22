@@ -47,7 +47,6 @@ const navGroups = [
           { href: '/reports/allocations', labelKey: 'Asset In-Out Reports', permissions: ['asset.list'] },
           { href: '/reports/tickets', labelKey: 'Tickets Reports', permissions: ['ticket.list'] },
           { href: '/reports/licenses', labelKey: 'License Reports', permissions: ['asset.list'] },
-          { href: '/reports/audit', labelKey: 'System AuditTrail', permissions: ['auditlog.list'] },
           { href: '/reports', labelKey: 'Custom Report Builder', permissions: ['asset.list'] },
         ],
       },
@@ -284,7 +283,7 @@ export default function Sidebar({ isOpen, toggleSidebar, setSidebarOpen }) {
                       : 'text-[10.5px] font-extrabold tracking-[0.12em] uppercase text-[#8e9bc6] px-3 pt-3 pb-1.5 first:pt-1'
                   }
                 >
-                  {grp.group}
+                  {t(grp.group)}
                 </div>
 
                 {grp.items.map((item) => {

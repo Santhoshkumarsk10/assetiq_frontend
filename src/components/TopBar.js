@@ -178,22 +178,22 @@ export default function TopBar({ isOpen, toggleSidebar }) {
 
   const routeCrumbMap = {
     '/dashboard': { label: t('dashboard') },
-    '/assets': { label: 'Assets Management' },
-    '/license': { label: 'License Management' },
-    '/locations': { label: 'Locations' },
-    '/users': { label: 'Users' },
-    '/onboarding': { label: 'User Onboarding' },
-    '/roles-permissions': { label: t('rolesPermissions') || 'Roles & Permissions' },
-    '/audit-logs': { label: 'Audit Logs' },
+    '/assets': { label: t('assetsManagement') },
+    '/license': { label: t('licenseManagement') },
+    '/locations': { label: t('locations') },
+    '/users': { label: t('users') },
+    '/onboarding': { label: t('userOnboarding') },
+    '/roles-permissions': { label: t('rolesPermissions') },
+    '/audit-logs': { label: t('auditLogs') },
     '/reports': { label: t('reports') },
     '/reports/inventory': { parent: t('reports'), label: t('Asset Inventory Summary') },
     '/reports/allocations': { parent: t('reports'), label: t('Asset In-Out Reports') },
     '/reports/tickets': { parent: t('reports'), label: t('Tickets Reports') },
     '/reports/licenses': { parent: t('reports'), label: t('License Reports') },
-    '/reports/audit': { parent: t('reports'), label: t('System AuditTrail') },
+    '/reports/audit': { parent: t('reports'), label: t('auditLogs') },
     '/reports/custom-builder': { parent: t('reports'), label: t('Custom Report Builder') },
-    '/reports/schedules': { parent: t('reports'), label: 'Scheduled Reports' },
-    '/tickets': { label: 'Support Ticketing' },
+    '/reports/schedules': { parent: t('reports'), label: t('Scheduled Reports') },
+    '/tickets': { label: t('supportTicketing') },
     '/profile': { label: t('profile') },
   };
   const crumb = routeCrumbMap[pathname] || { label: t('dashboard') };
@@ -228,61 +228,91 @@ export default function TopBar({ isOpen, toggleSidebar }) {
         {/* Quick Actions (HRMS style) */}
         <QuickActions />
 
-        {/* Language Selector */}
+        {/* Language Selector (Option 5: Hover-Expandable Pill) */}
         <div ref={langDropRef} className="relative">
           <button
             type="button"
             onClick={() => setShowLangDropdown(!showLangDropdown)}
             aria-expanded={showLangDropdown}
             aria-label={t('language')}
-            className={`flex items-center gap-2 h-9 px-3 rounded-xl border transition-all duration-150 cursor-pointer text-[13px] font-semibold ${
+            className={`group inline-flex items-center justify-center h-9 px-2.5 hover:px-3.5 rounded-xl border transition-all duration-300 ease-out cursor-pointer text-xs font-semibold overflow-hidden ${
               showLangDropdown
-                ? 'border-teal-500 bg-teal-50/40 text-teal-700 ring-2 ring-teal-500/15'
-                : 'border-[#e4eaf2] bg-white hover:bg-slate-50 text-slate-700'
+                ? 'px-3.5 border-emerald-500 bg-emerald-50/50 text-emerald-800 ring-2 ring-emerald-500/15'
+                : 'border-slate-200 bg-slate-50/70 hover:bg-white hover:border-emerald-400 text-slate-700'
             }`}
           >
-            <Globe size={15} className={showLangDropdown ? 'text-teal-600' : 'text-slate-400'} />
-            <CountryFlag code={currentLanguageObject?.country} />
-            <span className="hidden sm:inline">{currentLanguageObject?.label}</span>
+            <span className="font-mono text-[11px] font-bold text-emerald-700 shrink-0">
+              {currentLanguageObject?.code?.toUpperCase()}
+            </span>
+            <span
+              className={`hidden sm:inline-block overflow-hidden whitespace-nowrap transition-all duration-300 ease-out ${
+                showLangDropdown
+                  ? 'max-w-[100px] opacity-100 ml-1.5'
+                  : 'max-w-0 opacity-0 group-hover:max-w-[100px] group-hover:opacity-100 group-hover:ml-1.5'
+              }`}
+            >
+              {currentLanguageObject?.label}
+            </span>
             <ChevronDown
-              size={14}
-              className={`hidden sm:block text-slate-400 transition-transform duration-200 ${
-                showLangDropdown ? 'rotate-180 text-teal-600' : ''
+              size={13}
+              className={`ml-1 shrink-0 text-slate-400 transition-transform duration-200 ${
+                showLangDropdown ? 'rotate-180 text-emerald-600' : ''
               }`}
             />
           </button>
           {showLangDropdown && (
-            <div className="absolute top-11 right-0 bg-white border border-slate-200/90 rounded-2xl shadow-[0_18px_38px_-12px_rgba(15,23,42,0.18)] min-w-[205px] z-[200] p-1.5 animate-tab-in">
-              <div className="px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                {t('language')}
+            <div className="absolute top-11 right-0 bg-white border border-slate-200/90 rounded-2xl shadow-[0_18px_38px_-12px_rgba(15,23,42,0.18)] w-[290px] sm:w-[315px] z-[200] p-3 animate-tab-in">
+              <div className="flex items-center justify-between px-1 pb-2 mb-2 border-b border-slate-100">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  {t('language')}
+                </span>
+                <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full">
+                  {languagesList.length} locales
+                </span>
               </div>
-              {languagesList.map((lang) => {
-                const isSelected = language === lang.code;
-                return (
-                  <button
-                    key={lang.code}
-                    type="button"
-                    className={`flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-sm w-full text-left cursor-pointer transition-colors border-0 ${
-                      isSelected
-                        ? 'bg-teal-50 text-teal-700 font-semibold'
-                        : 'bg-transparent text-slate-700 hover:bg-slate-50'
-                    }`}
-                    onClick={() => {
-                      changeLanguage(lang.code);
-                      setShowLangDropdown(false);
-                    }}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <CountryFlag code={lang.country} />
-                      <div className="min-w-0">
-                        <div className="text-[13px] leading-tight truncate">{lang.label}</div>
-                        <div className="text-[10.5px] text-slate-400 font-normal leading-tight">{lang.sub}</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {languagesList.map((lang) => {
+                  const isSelected = language === lang.code;
+                  return (
+                    <button
+                      key={lang.code}
+                      type="button"
+                      className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
+                        isSelected
+                          ? 'border-emerald-300 bg-emerald-50/75 text-emerald-900 shadow-2xs'
+                          : 'border-slate-100 bg-slate-50/50 hover:bg-slate-100/70 hover:border-slate-200 text-slate-800'
+                      }`}
+                      onClick={() => {
+                        changeLanguage(lang.code);
+                        setShowLangDropdown(false);
+                      }}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg font-mono text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white border border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {lang.code.toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold leading-tight truncate flex items-center gap-1">
+                            <span className="truncate">{lang.label}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-normal leading-tight truncate mt-0.5">
+                            {lang.sub}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                    {isSelected && <Check size={15} className="text-teal-600 shrink-0" />}
-                  </button>
-                );
-              })}
+                      {isSelected && (
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -398,13 +428,19 @@ export default function TopBar({ isOpen, toggleSidebar }) {
 
         {/* Avatar / Profile Dropdown */}
         <div ref={dropRef} className="relative">
-          <div
-            className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm font-semibold cursor-pointer relative"
+          <button
+            type="button"
+            className="h-9 pl-1.5 pr-2 sm:pr-3 rounded-full border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 flex items-center gap-2 cursor-pointer transition-colors"
             onClick={() => setShowDropdown(!showDropdown)}
           >
-            {initials}
-            <div className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
-          </div>
+            <div className="relative w-6 h-6 rounded-full bg-[#0B1730] text-white font-bold text-[10px] grid place-items-center shrink-0">
+              {initials}
+              <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" />
+            </div>
+            <span className="hidden sm:inline text-xs font-semibold text-slate-700 max-w-[90px] truncate">
+              {user?.name?.split(' ')[0] || 'Admin'}
+            </span>
+          </button>
           {showDropdown && (
             <div className="absolute top-11 right-0 bg-white border border-slate-200 rounded-lg shadow-lg min-w-[200px] z-[200] py-2">
               <div className="px-4 py-2.5 border-b border-slate-100 text-xs">
