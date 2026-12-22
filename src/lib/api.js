@@ -140,10 +140,12 @@ export const authApi = {
     }
     return apiRequest('/auth/login', { body });
   },
+  checkEmail: (body) => apiRequest('/auth/check-email', { body }),
   logout: () => apiRequest('/auth/logout'),
   me: () => apiRequest('/auth/me'),
   verifyMfa: (body) => apiRequest('/auth/mfa/verify', { body }),
   forgotPassword: (body) => apiRequest('/auth/forgot-password', { body }),
+  verifyResetOtp: (body) => apiRequest('/auth/verify-reset-otp', { body }),
   resetPassword: async (body) => {
     if (body && body.newPassword) {
       body.newPassword = await hashPasswordIfNeeded(body.newPassword);

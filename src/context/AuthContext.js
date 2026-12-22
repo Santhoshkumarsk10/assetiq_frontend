@@ -1,24 +1,36 @@
 'use client';
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { usePathname } from 'next/navigation';
 import { authApi } from '@/lib/api';
 
 const AuthContext = createContext(null);
+const PUBLIC_AUTH_ROUTES = ['/login', '/forgot-password', '/reset-password'];
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const pathname = usePathname();
+  const isPublicAuthPage = PUBLIC_AUTH_ROUTES.includes(pathname);
 
   // M-01 Fix: No longer reads from localStorage.
-  // Session is restored via the httpOnly cookie automatically sent to /auth/me.
+  // Session is restored via the httpOnly cookie automatically sent to /auth/me on protected routes.
   useEffect(() => {
+    if (isPublicAuthPage || user) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
     const timer = setTimeout(() => {
       authApi.me()
-        .then(data => setUser(data.user))
-        .catch(() => setUser(null))
-        .finally(() => setLoading(false));
+        .then(data => { if (!cancelled) setUser(data.user); })
+        .catch(() => { if (!cancelled) setUser(null); })
+        .finally(() => { if (!cancelled) setLoading(false); });
     }, 0);
-    return () => clearTimeout(timer);
-  }, []);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isPublicAuthPage, user]);
 
   const login = useCallback(async (loginIdentifier, password) => {
     const data = await authApi.login({ loginIdentifier, password });
